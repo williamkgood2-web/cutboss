@@ -1,0 +1,17 @@
+{
+  "name": "Grok App",
+  "short_name": "Grok App",
+  "id": "/cutboss/",
+  "start_url": "/cutboss/",
+  "scope": "/cutboss/",
+  "display": "standalone",
+  "background_color": "#000000",
+  "theme_color": "#000000",
+  "icons": [
+    {
+      "src": "/cutboss/__grok/icon-180.png",
+      "sizes": "180x180",
+      "type": "image/png"
+    }
+  ]
+}
