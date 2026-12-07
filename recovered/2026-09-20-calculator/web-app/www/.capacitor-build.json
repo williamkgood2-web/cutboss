@@ -1,0 +1,8 @@
+{
+  "app": "OneSixteenth",
+  "appId": "com.onesixteenth.app",
+  "builtAt": "2026-09-21T04:31:21.397Z",
+  "source": ".vercel/output/static + SSR index.html",
+  "offline": true,
+  "note": "Loads bundled SPA in WebView; does not open cutboss.grok.me"
+}

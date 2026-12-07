@@ -1,0 +1,343 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { DEFAULT_SETTINGS, makeDefaultJob, makeSheetMaterial } from "../cutboss/defaults.ts";
+import { parsePastedSheetLines } from "../cutboss/paste-parts.ts";
+import type { Offcut, SheetPart } from "../cutboss/types.ts";
+import { ticksFromInches } from "../cutboss/units.ts";
+import { sequenceSheets, __sheetInternals } from "./sheets.ts";
+
+function part(
+  partial: Partial<SheetPart> & { label: string; widthIn: number; lengthIn: number },
+): SheetPart {
+  return {
+    id: partial.id ?? partial.label,
+    label: partial.label,
+    qty: partial.qty ?? 1,
+    widthTicks: ticksFromInches(partial.widthIn),
+    lengthTicks: ticksFromInches(partial.lengthIn),
+    grain: partial.grain ?? "with-sheet",
+    group: partial.group ?? "",
+    pairKey: partial.pairKey ?? "",
+    done: false,
+  };
+}
+
+function jobWith(
+  parts: SheetPart[],
+  extra?: {
+    kerfIn?: number;
+    edgeTrimIn?: number;
+    trimAllEdges?: boolean;
+    oversizeIn?: number;
+    grainAlong?: "length" | "width";
+    stock?: { w: number; l: number; qty: number }[];
+    selectedOffcutIds?: string[];
+    mode?: typeof DEFAULT_SETTINGS.sheetsSequence;
+  },
+) {
+  const sheet = makeSheetMaterial({
+    id: "mat",
+    kerfTicks: ticksFromInches(extra?.kerfIn ?? 0.125),
+    edgeTrimTicks: ticksFromInches(extra?.edgeTrimIn ?? 0),
+    trimAllEdges: extra?.trimAllEdges ?? false,
+    partOversizeTicks: ticksFromInches(extra?.oversizeIn ?? 0),
+    grainAlong: extra?.grainAlong ?? "length",
+    stockSheets: (extra?.stock ?? [
+      { w: 48, l: 96, qty: 0 },
+      { w: 60, l: 60, qty: 0 },
+      { w: 48, l: 120, qty: 0 },
+    ]).map((s) => ({
+      widthTicks: ticksFromInches(s.w),
+      lengthTicks: ticksFromInches(s.l),
+      qty: s.qty,
+    })),
+    selectedOffcutIds: extra?.selectedOffcutIds ?? [],
+    parts,
+  });
+  const job = makeDefaultJob();
+  job.id = "job";
+  job.sheetMaterials = [sheet];
+  job.activeSheetMaterialId = sheet.id;
+  const settings = {
+    ...DEFAULT_SETTINGS,
+    sheetsSequence: extra?.mode ?? "by-sheet",
+  };
+  return { job, settings, sheet };
+}
+
+test("paste sheet list parses qty, W×L, grain-long, label", () => {
+  const out = parsePastedSheetLines(`
+2 @ 24 3/4 x 81 1/2 grain-long cab side
+4 @ 11 1/4 x 35 1/2 grain-long shelf
+`);
+  assert.equal(out.errors.length, 0);
+  assert.equal(out.parts.length, 2);
+  assert.equal(out.parts[0]!.qty, 2);
+  assert.equal(out.parts[0]!.widthTicks, ticksFromInches(24.75));
+  assert.equal(out.parts[0]!.lengthTicks, ticksFromInches(81.5));
+  assert.equal(out.parts[0]!.grain, "with-sheet");
+  assert.equal(out.parts[0]!.label, "cab side");
+  assert.equal(out.parts[1]!.qty, 4);
+  assert.equal(out.parts[1]!.widthTicks, ticksFromInches(11.25));
+});
+
+test("kerf: n crosscuts consume (n-1) kerf, none after the last", () => {
+  const { job, settings } = jobWith(
+    [part({ label: "shelf", widthIn: 11.25, lengthIn: 35.5, qty: 2 })],
+    { kerfIn: 0.125, edgeTrimIn: 0, mode: "by-sheet" },
+  );
+  const out = sequenceSheets(job, settings);
+  assert.equal(out.ok, true);
+  const strip = out.sheets[0]!.strips[0]!;
+  assert.equal(strip.cuts.length, 2);
+  const kerf = ticksFromInches(0.125);
+  assert.equal(strip.cuts[1]!.fromEndTicks, ticksFromInches(35.5) + kerf);
+  const alongLeft = ticksFromInches(96) - ticksFromInches(35.5) * 2 - kerf;
+  assert.ok(
+    strip.leftover &&
+      (strip.leftover.widthTicks === alongLeft || strip.leftover.lengthTicks === alongLeft),
+    `leftover ${strip.leftover?.widthTicks}x${strip.leftover?.lengthTicks} expected along ${alongLeft}`,
+  );
+});
+
+test("first-edge trim comes off only the factory rip edge", () => {
+  const { job, settings } = jobWith(
+    [part({ label: "panel", widthIn: 20, lengthIn: 40 })],
+    { edgeTrimIn: 0.25, trimAllEdges: false, kerfIn: 0.125 },
+  );
+  const out = sequenceSheets(job, settings);
+  assert.equal(out.ok, true);
+  const s = out.sheets[0]!;
+  const used = s.strips.reduce((n, st) => n + st.widthTicks, 0);
+  const band = s.leftoverBand;
+  const stackUsed = used;
+  const expectedRemain = ticksFromInches(48) - ticksFromInches(0.25) - stackUsed;
+  assert.ok(band);
+  assert.equal(band!.widthTicks, expectedRemain);
+});
+
+test("all-four trim reduces both stack and along", () => {
+  const { job, settings } = jobWith(
+    [part({ label: "panel", widthIn: 20, lengthIn: 40 })],
+    { edgeTrimIn: 0.25, trimAllEdges: true, kerfIn: 0 },
+  );
+  const out = sequenceSheets(job, settings);
+  assert.equal(out.ok, true);
+  const strip = out.sheets[0]!.strips[0]!;
+  assert.equal(strip.alongTicks, ticksFromInches(96) - ticksFromInches(0.5));
+});
+
+test("part oversize grows both dimensions before packing", () => {
+  const { job, settings } = jobWith(
+    [part({ label: "panel", widthIn: 20, lengthIn: 30 })],
+    { oversizeIn: 1 / 16, kerfIn: 0, edgeTrimIn: 0 },
+  );
+  const out = sequenceSheets(job, settings);
+  const cut = out.sheets[0]!.strips[0]!.cuts[0]!;
+  const strip = out.sheets[0]!.strips[0]!;
+  assert.equal(strip.widthTicks, ticksFromInches(20) + 2);
+  assert.equal(cut.alongTicks, ticksFromInches(30) + 2);
+});
+
+test("a grain-locked part wider than 48\" is flagged, not rotated", () => {
+  const { job, settings } = jobWith(
+    [part({ label: "Upper top", widthIn: 49, lengthIn: 22, grain: "with-sheet" })],
+    { stock: [{ w: 48, l: 96, qty: 0 }], kerfIn: 0.125 },
+  );
+  const out = sequenceSheets(job, settings);
+  assert.equal(out.ok, false);
+  assert.equal(out.unplaced.length, 1);
+  assert.match(out.unplaced[0]!.message, /Upper top/);
+  assert.match(out.unplaced[0]!.message, /4×8/);
+  assert.match(out.unplaced[0]!.message, /grain locked/);
+  assert.match(out.unplaced[0]!.message, /5×5/);
+});
+
+test("cabinet sides and shelves pack as stacked strips, not a tetris nest", () => {
+  const { job, settings } = jobWith(
+    [
+      part({ id: "cab", label: "cab side", widthIn: 24.75, lengthIn: 81.5, qty: 2, grain: "with-sheet", pairKey: "pair-side" }),
+      part({ id: "sh", label: "shelf", widthIn: 11.25, lengthIn: 35.5, qty: 4, grain: "with-sheet" }),
+    ],
+    { mode: "by-sheet", kerfIn: 0.125, edgeTrimIn: 0 },
+  );
+  const out = sequenceSheets(job, settings);
+  assert.equal(out.ok, true);
+  assert.ok(out.sheets.length >= 2);
+  for (const sh of out.sheets) {
+    for (const st of sh.strips) {
+      const widths = new Set(st.cuts.map(() => st.widthTicks));
+      assert.equal(widths.size, 1);
+    }
+  }
+  const allCuts = out.sheets.flatMap((s) => s.strips.flatMap((st) => st.cuts));
+  assert.equal(allCuts.length, 6);
+});
+
+test("leftover keep uses both sides ≥ 6\"", () => {
+  const { job, settings } = jobWith(
+    [part({ label: "cab side", widthIn: 24.75, lengthIn: 81.5 })],
+    { kerfIn: 0.125, edgeTrimIn: 0 },
+  );
+  const out = sequenceSheets(job, settings);
+  const strip = out.sheets[0]!.strips[0]!;
+  assert.ok(strip.leftover);
+  assert.equal(strip.leftover!.keep, true);
+});
+
+test("offcut sheets are used before new factory sheets", () => {
+  const off: Offcut = {
+    id: "off-s",
+    type: "sheet",
+    materialName: "3/4 birch ply",
+    widthTicks: ticksFromInches(24),
+    lengthTicks: ticksFromInches(48),
+    sourceJobId: "job",
+    sourceJobName: "Job",
+    date: 1,
+    keep: true,
+    note: "",
+  };
+  const { job, settings } = jobWith(
+    [part({ label: "panel", widthIn: 20, lengthIn: 30 })],
+    { selectedOffcutIds: ["off-s"], kerfIn: 0.125 },
+  );
+  const out = sequenceSheets(job, settings, { vault: [off] });
+  assert.equal(out.ok, true);
+  assert.equal(out.sheets.length, 1);
+  assert.equal(out.sheets[0]!.source, "offcut");
+  assert.equal(out.sheets[0]!.offcutId, "off-s");
+  assert.equal(out.buy.length, 0);
+});
+
+test("buy list subtracts sheets already on the truck", () => {
+  const { job, settings } = jobWith(
+    [part({ label: "cab side", widthIn: 24.75, lengthIn: 81.5, qty: 2 })],
+    {
+      mode: "by-sheet",
+      stock: [
+        { w: 48, l: 96, qty: 1 },
+        { w: 60, l: 60, qty: 0 },
+        { w: 48, l: 120, qty: 0 },
+      ],
+    },
+  );
+  const out = sequenceSheets(job, settings);
+  assert.equal(out.ok, true);
+  const fourEight = out.buy.find(
+    (b) => b.widthTicks === ticksFromInches(48) && b.lengthTicks === ticksFromInches(96),
+  );
+  const used = out.sheets.filter((s) => s.source === "stock").length;
+  if (used <= 1) {
+    assert.ok(!fourEight || fourEight.qty === 0);
+  } else {
+    assert.ok(fourEight);
+    assert.equal(fourEight!.qty, used - 1);
+  }
+});
+
+test("dont-care may rotate to pack", () => {
+  const { job, settings } = jobWith(
+    [part({ label: "filler", widthIn: 40, lengthIn: 10, grain: "dont-care" })],
+    { stock: [{ w: 48, l: 96, qty: 0 }], kerfIn: 0 },
+  );
+  const out = sequenceSheets(job, settings);
+  assert.equal(out.ok, true);
+  assert.equal(out.sheets.length, 1);
+});
+
+test("grainAlong length vs width changes strip orientation for with-sheet parts", () => {
+  const parts = [
+    part({ label: "panel", widthIn: 23.75, lengthIn: 34.5, qty: 2, grain: "with-sheet" }),
+  ];
+  const alongLength = sequenceSheets(
+    jobWith(parts, { grainAlong: "length", stock: [{ w: 48, l: 96, qty: 2 }], mode: "by-sheet" }).job,
+    { ...DEFAULT_SETTINGS, sheetsSequence: "by-sheet", pro: true },
+  );
+  const alongWidth = sequenceSheets(
+    jobWith(parts, { grainAlong: "width", stock: [{ w: 48, l: 96, qty: 2 }], mode: "by-sheet" }).job,
+    { ...DEFAULT_SETTINGS, sheetsSequence: "by-sheet", pro: true },
+  );
+  assert.equal(alongLength.ok, true);
+  assert.equal(alongWidth.ok, true);
+  const ripL = alongLength.sheets[0]!.strips.map((s) => s.widthTicks);
+  const ripW = alongWidth.sheets[0]!.strips.map((s) => s.widthTicks);
+  assert.notDeepEqual(
+    ripL,
+    ripW,
+    `expected different rip widths for length vs width grain; got ${ripL} vs ${ripW}`,
+  );
+});
+
+test("48×96 vs 60×60 stock changes sheet count or stock label", () => {
+  const parts = [
+    part({ label: "gable", widthIn: 23.75, lengthIn: 34.5, qty: 4, grain: "dont-care" }),
+    part({ label: "shelf", widthIn: 11.25, lengthIn: 22.5, qty: 6, grain: "dont-care" }),
+  ];
+  const a = sequenceSheets(
+    jobWith(parts, { stock: [{ w: 48, l: 96, qty: 4 }], mode: "by-sheet" }).job,
+    { ...DEFAULT_SETTINGS, sheetsSequence: "by-sheet", pro: true },
+  );
+  const b = sequenceSheets(
+    jobWith(parts, { stock: [{ w: 60, l: 60, qty: 4 }], mode: "by-sheet" }).job,
+    { ...DEFAULT_SETTINGS, sheetsSequence: "by-sheet", pro: true },
+  );
+  assert.equal(a.ok, true);
+  assert.equal(b.ok, true);
+  const labelA = a.sheets.map((s) => s.stockLabel).join(",");
+  const labelB = b.sheets.map((s) => s.stockLabel).join(",");
+  assert.notEqual(labelA, labelB, `stock labels should differ: ${labelA} vs ${labelB}`);
+});
+
+test("part grain with-sheet vs across vs dont-care changes placement", () => {
+  const base = { widthIn: 24, lengthIn: 48, qty: 2 } as const;
+  // Locked with-sheet on grainAlong length: stripW=24, along=48
+  // Across: stripW=48, along=24 — on 48×96 both fit but strip layout differs
+  const withSheet = sequenceSheets(
+    jobWith([part({ ...base, label: "A", grain: "with-sheet" })], {
+      grainAlong: "length",
+      stock: [{ w: 48, l: 96, qty: 2 }],
+      mode: "by-sheet",
+    }).job,
+    { ...DEFAULT_SETTINGS, sheetsSequence: "by-sheet", pro: true },
+  );
+  const across = sequenceSheets(
+    jobWith([part({ ...base, label: "A", grain: "across" })], {
+      grainAlong: "length",
+      stock: [{ w: 48, l: 96, qty: 2 }],
+      mode: "by-sheet",
+    }).job,
+    { ...DEFAULT_SETTINGS, sheetsSequence: "by-sheet", pro: true },
+  );
+  const either = sequenceSheets(
+    jobWith([part({ ...base, label: "A", grain: "dont-care" })], {
+      grainAlong: "length",
+      stock: [{ w: 48, l: 96, qty: 2 }],
+      mode: "by-sheet",
+    }).job,
+    { ...DEFAULT_SETTINGS, sheetsSequence: "by-sheet", pro: true },
+  );
+  assert.equal(withSheet.ok, true);
+  assert.equal(across.ok, true);
+  assert.equal(either.ok, true);
+  const ripWith = withSheet.sheets[0]!.strips[0]!.widthTicks;
+  const ripAcross = across.sheets[0]!.strips[0]!.widthTicks;
+  assert.notEqual(ripWith, ripAcross);
+});
+
+test("__sheetInternals.orients flips with grainAlong for with-sheet", () => {
+  const piece = {
+    id: "1",
+    partId: "1",
+    label: "p",
+    group: "",
+    pairKey: "",
+    grain: "with-sheet" as const,
+    rawW: ticksFromInches(12),
+    rawL: ticksFromInches(30),
+  };
+  const oLen = __sheetInternals.orients(piece, "length", "length");
+  const oWid = __sheetInternals.orients(piece, "length", "width");
+  assert.deepEqual(oLen[0], { stripW: piece.rawW, along: piece.rawL });
+  assert.deepEqual(oWid[0], { stripW: piece.rawL, along: piece.rawW });
+});
