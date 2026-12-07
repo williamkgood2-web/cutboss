@@ -6,13 +6,18 @@ import { RichFracText } from "@/components/rich-frac-text";
 import { Button } from "@/components/ui/button";
 import {
   applyUnitDisplayChange,
+  hasEntry,
   initialCalcState,
+  isFracMode,
+  isRounded,
+  liveInches,
   primaryDisplay,
   reduceCalc,
+  resultDimOf,
   type CalcKey,
   type CalcState,
 } from "@/lib/cutboss/calc-engine";
-import { settingsToConv } from "@/lib/cutboss/format";
+import { settingsToConv, unitLabel } from "@/lib/cutboss/format";
 import { hapticLight, hapticStrong } from "@/lib/cutboss/haptics";
 import { useCutBoss } from "@/lib/cutboss/store";
 import type { Precision, UnitDisplay } from "@/lib/cutboss/types";
@@ -115,7 +120,35 @@ export function CalcKeypad({
   }
 
   // Running expression in the readout; the result replaces it after =.
-  const big = primaryDisplay(engine, precision, engine.conv, unit);
+  let big = primaryDisplay(engine, precision, engine.conv, unit);
+
+  // "≈" when the fraction on screen is rounded to the chosen precision.
+  const showingResult = engine.justEquals && !hasEntry(engine) && engine.ops.length === 0;
+  const shownLength =
+    engine.terms.length > 0 || engine.slashNumer !== null
+      ? null
+      : showingResult
+        ? resultDimOf(engine) === 1
+          ? engine.resultIn
+          : null
+        : hasEntry(engine)
+          ? liveInches(engine, unit)
+          : null;
+  if (shownLength !== null && isFracMode(engine.conv) && isRounded(shownLength, precision)) {
+    big = `≈ ${big}`;
+  }
+
+  // The display's top line: an error, what CONV is showing, or the problem just finished.
+  const topNote: { text: string; className: string } | null = engine.error
+    ? { text: engine.error, className: "font-semibold text-danger" }
+    : engine.conv !== unit
+      ? {
+          text: `Viewing ${unitLabel(engine.conv)} · any key returns to ${unitLabel(unit)}`,
+          className: "font-semibold text-fg",
+        }
+      : showingResult && /[+−×÷]/.test(engine.lastExpr)
+        ? { text: `${engine.lastExpr} =`, className: "text-faint" }
+        : null;
 
   const imperialKeys = unit === "in-frac" || unit === "ft-in-frac";
 
@@ -194,12 +227,16 @@ export function CalcKeypad({
   return (
     <div ref={rootRef} className="cb-calc relative flex min-h-0 flex-1 flex-col px-2.5 pb-2.5 pt-2">
       <div className="cb-calc-display flex flex-col items-end px-3 pb-3 pt-3">
-        {/* One fixed-height line for the memory flag and any error, so nothing below it moves. */}
+        {/* One fixed-height line: memory flag on the left; an error, the CONV note or the
+            problem just finished on the right. Nothing below it moves. */}
         <p className="flex min-h-5 w-full items-center justify-between gap-3">
           <span className="text-sm text-faint">{engine.memoryIn !== 0 ? "M" : ""}</span>
-          {engine.error ? (
-            <span role="alert" className="text-right text-sm font-semibold leading-tight text-danger">
-              {engine.error}
+          {topNote ? (
+            <span
+              role={engine.error ? "alert" : undefined}
+              className={cn("min-w-0 truncate text-right text-sm leading-tight tabular", topNote.className)}
+            >
+              {topNote.text}
             </span>
           ) : null}
         </p>
@@ -216,7 +253,7 @@ export function CalcKeypad({
           </p>
         </div>
         <div className="mt-2 w-full">
-          <DisplayModeBar wood value={unit} onChange={onUnitChange} />
+          <DisplayModeBar wood value={unit} glance={engine.conv} onChange={onUnitChange} />
         </div>
       </div>
 
@@ -271,8 +308,8 @@ export function CalcKeypad({
           precision={precision}
           conv={engine.conv}
           onClose={() => setTapeOpen(false)}
-          onRecall={(value) => {
-            press({ t: "recall", inches: value });
+          onRecall={(value, dim) => {
+            press({ t: "recall", inches: value, dim });
             setTapeOpen(false);
           }}
         />

@@ -2,9 +2,12 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   applyUnitDisplayChange,
+  formatDimValue,
+  isRounded,
   liveInches,
   primaryDisplay,
   reduceCalc,
+  resultDimOf,
   runTokens,
   shownInches,
 } from "./calc-engine.ts";
@@ -131,7 +134,7 @@ test("multiply by a unitless count", () => {
 
 test("divide by zero stays put", () => {
   const s = runTokens("6 FT ÷ 0 =");
-  assert.equal(s.error, "Can't divide by zero.");
+  assert.equal(s.error, "Can't divide by zero. Press CLR to start over.");
   assert.equal(s.resultIn, 72);
 });
 
@@ -600,4 +603,161 @@ test("mm: −5 − −5 = → 0 mm", () => {
   const s = runTokens("− 5 − − 5 =", undefined, 16, "mm");
   assert.ok(Math.abs(s.resultIn) < 1e-9);
   assert.equal(primaryDisplay(s, 16, "mm"), "0 mm");
+});
+
+// ---------------------------------------------------------------------------
+// Fixes from 2026-12-03. They first shipped as patches to the built files;
+// these tests pin them in source.
+// ---------------------------------------------------------------------------
+
+test("CLR after an error starts over (no stale 5 ÷)", () => {
+  let s = runTokens("5 ÷ 0 =");
+  assert.equal(s.error, "Can't divide by zero. Press CLR to start over.");
+  s = reduceCalc(s, { t: "clr" });
+  assert.equal(s.error, null);
+  assert.equal(s.terms.length, 0);
+  assert.equal(s.ops.length, 0);
+  assert.equal(s.op, null);
+  for (const key of [{ t: "digit", d: "3" }, { t: "eq" }] as const) {
+    s = reduceCalc(s, key);
+  }
+  assert.equal(s.error, null);
+  assert.equal(s.resultIn, 3);
+});
+
+test("inches × inches is square inches", () => {
+  const s = runTokens("5 IN × 10 IN =");
+  assert.equal(s.resultIn, 50);
+  assert.equal(s.resultDim, 2);
+  assert.equal(primaryDisplay(s, 16, "in-frac", "in-frac"), "50 sq in");
+  assert.equal(s.tape[0]!.resultDim, 2);
+  assert.match(s.tape[0]!.expr, /=\s+50 sq in$/);
+});
+
+test("feet × feet shows square feet in a feet unit", () => {
+  const s = runTokens("2 FT × 3 FT =", undefined, 16, "ft-in-frac");
+  assert.equal(s.resultIn, 864);
+  assert.equal(s.resultDim, 2);
+  assert.equal(primaryDisplay(s, 16, "ft-in-frac", "ft-in-frac"), "6 sq ft");
+});
+
+test("three lengths multiplied is a volume", () => {
+  const s = runTokens("2 IN × 3 IN × 4 IN =");
+  assert.equal(s.resultIn, 24);
+  assert.equal(s.resultDim, 3);
+  assert.equal(primaryDisplay(s, 16, "in-frac", "in-frac"), "24 cu in");
+});
+
+test("a length times a plain number stays a length", () => {
+  const s = runTokens("5 IN × 3 =");
+  assert.equal(s.resultIn, 15);
+  assert.equal(s.resultDim, 1);
+  assert.equal(primaryDisplay(s, 16, "in-frac", "in-frac"), '15"');
+});
+
+test("area ÷ length is a length again", () => {
+  let s = runTokens("5 IN × 10 IN =");
+  for (const t of ["÷", "2", "IN", "="]) {
+    s = reduceCalc(s, t === "÷" ? { t: "op", op: "÷" } : t === "IN" ? { t: "in" } : t === "=" ? { t: "eq" } : { t: "digit", d: t });
+  }
+  assert.equal(s.resultIn, 25);
+  assert.equal(s.resultDim, 1);
+  assert.equal(primaryDisplay(s, 16, "in-frac", "in-frac"), '25"');
+});
+
+test("length ÷ length is a plain number", () => {
+  const s = runTokens("6 FT ÷ 2 FT =");
+  assert.equal(s.resultIn, 3);
+  assert.equal(s.resultDim, 0);
+  assert.equal(s.resultUnitless, true);
+  assert.equal(primaryDisplay(s, 16, "in-frac", "in-frac"), "3");
+});
+
+test("metric areas and volumes pick a readable unit", () => {
+  const mm = (n: number) => n / 25.4;
+  assert.equal(formatDimValue(mm(100) * mm(200), 2, 16, "mm"), "20000 mm²");
+  assert.equal(formatDimValue(mm(1000) * mm(2000), 2, 16, "mm"), "2 m²");
+  assert.equal(formatDimValue(Math.pow(mm(100), 3), 3, 16, "mm"), "1000 cm³");
+  // Stays in cm³ until 0.1 m³ so small volumes keep their digits.
+  assert.equal(formatDimValue(mm(100) * mm(100) * mm(123.4), 3, 16, "mm"), "1234 cm³");
+  assert.equal(formatDimValue(mm(1000) * mm(1000) * mm(500), 3, 16, "mm"), "0.5 m³");
+});
+
+test("in mm, a bare number after × is a count, so the result stays a length", () => {
+  const s = runTokens("1 0 0 × 2 =", undefined, 16, "mm");
+  assert.equal(s.resultDim, 1);
+  assert.equal(primaryDisplay(s, 16, "mm", "mm"), "200 mm");
+});
+
+test("repeat = on an area keeps the unit straight", () => {
+  let s = runTokens("5 IN × 10 IN =");
+  s = reduceCalc(s, { t: "eq" });
+  // 50 sq in × 10 in = 500 cu in
+  assert.equal(s.resultIn, 500);
+  assert.equal(s.resultDim, 3);
+});
+
+test("a second fraction key replaces the first (after digits)", () => {
+  const s = runTokens("5 3/8 5/8");
+  assert.equal(liveInches(s), 5.625);
+});
+
+test("a second fraction key replaces the first (fraction alone)", () => {
+  const s = runTokens("3/8 5/8");
+  assert.equal(liveInches(s), 0.625);
+  assert.equal(s.chunks.length, 1);
+});
+
+test("a second fraction key replaces the first (after IN)", () => {
+  const s = runTokens("2 FT 3 IN 3/8 3/4");
+  assert.equal(liveInches(s), 27.75);
+});
+
+test("digits and the decimal point do nothing right after a fraction", () => {
+  const before = runTokens("5 3/8");
+  assert.equal(liveInches(runTokens("5 3/8 7")), liveInches(before));
+  assert.equal(liveInches(runTokens("5 3/8 .")), liveInches(before));
+});
+
+test("BACK right after a fraction removes only the fraction", () => {
+  const s = runTokens("5 3/8 BACK");
+  assert.equal(liveInches(s), 5);
+  assert.equal(s.pending, "5");
+  // and typing carries on from there
+  assert.equal(liveInches(runTokens("5 3/8 BACK 2")), 52);
+});
+
+test("an operator ends fraction-replace: 5 3/8 + 5/8 adds", () => {
+  const s = runTokens("5 3/8 + 5/8 =");
+  assert.equal(s.resultIn, 6);
+});
+
+test("isRounded: true only when the value misses the chosen fraction", () => {
+  assert.equal(isRounded(5.375, 16), false);
+  assert.equal(isRounded(5.375, 4), true);
+  assert.equal(isRounded(1 / 3, 16), true);
+  assert.equal(isRounded(11 / 32, 16), true);
+  assert.equal(isRounded(11 / 32, 32), false);
+});
+
+test("recalling an area from the tape gives a plain number, not a length", () => {
+  let s = runTokens("5 IN × 10 IN =");
+  const line = s.tape[0]!;
+  s = reduceCalc(s, { t: "recall", inches: line.resultIn, dim: resultDimOf(line) });
+  assert.equal(s.pending, "50");
+  assert.equal(s.chunks.length, 0);
+});
+
+test("recalling a length from the tape still gives a length", () => {
+  let s = runTokens("2 FT + 6 IN =");
+  s = reduceCalc(s, { t: "recall", inches: s.tape[0]!.resultIn });
+  assert.equal(liveInches(s), 30);
+  assert.equal(s.chunks.length, 1);
+});
+
+test("old tape lines without a dimension still read correctly", () => {
+  assert.equal(resultDimOf({ resultUnitless: true }), 0);
+  assert.equal(resultDimOf({ resultUnitless: false }), 1);
+  assert.equal(resultDimOf({}), 1);
+  assert.equal(resultDimOf({ resultDim: 2, resultUnitless: false }), 2);
 });

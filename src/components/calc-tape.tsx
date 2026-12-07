@@ -1,7 +1,13 @@
 import { useEffect } from "react";
 import { Button } from "@/components/ui/button";
-import { formatConv, formatUnitless, type ConvMode } from "@/lib/cutboss/format.ts";
-import type { TapeLine } from "@/lib/cutboss/calc-engine.ts";
+import type { ConvMode } from "@/lib/cutboss/format.ts";
+import {
+  formatDimValue,
+  isFracMode,
+  isRounded,
+  resultDimOf,
+  type TapeLine,
+} from "@/lib/cutboss/calc-engine.ts";
 import type { Precision } from "@/lib/cutboss/types.ts";
 
 export function CalcTape({
@@ -17,7 +23,8 @@ export function CalcTape({
   precision: Precision;
   conv: ConvMode;
   onClose: () => void;
-  onRecall: (inches: number) => void;
+  /** dim: 0 plain number, 1 length, 2 area, 3 volume. */
+  onRecall: (value: number, dim: number) => void;
 }) {
   useEffect(() => {
     if (!open) return;
@@ -44,22 +51,26 @@ export function CalcTape({
         </p>
       ) : (
         <ul className="min-h-0 flex-1 overflow-y-auto pb-2">
-          {tape.map((line) => (
+          {tape.map((line) => {
+            const dim = resultDimOf(line);
+            // "≈" when the fraction shown is rounded to the chosen precision.
+            const rounded = dim === 1 && isFracMode(conv) && isRounded(line.resultIn, precision);
+            return (
             <li key={line.id} className="border-b border-border">
               <button
                 type="button"
-                onClick={() => onRecall(line.resultIn)}
+                onClick={() => onRecall(line.resultIn, dim)}
                 className="flex min-h-14 w-full flex-col items-stretch py-2 text-left"
               >
                 <span className="text-sm text-muted">{line.expr}</span>
                 <span className="font-display text-2xl font-semibold tabular">
-                  {line.resultUnitless
-                    ? formatUnitless(line.resultIn)
-                    : formatConv(line.resultIn, conv, precision)}
+                  {rounded ? "≈ " : ""}
+                  {formatDimValue(line.resultIn, dim, precision, conv)}
                 </span>
               </button>
             </li>
-          ))}
+            );
+          })}
         </ul>
       )}
     </div>

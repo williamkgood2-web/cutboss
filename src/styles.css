@@ -509,6 +509,12 @@ html:not(.dark) .cb-app-frame {
   border-radius: 0.38rem;
 }
 
+/* The unit CONV is showing right now, when it is not the selected unit */
+.cb-key-tab[data-glance] {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+}
+
 /* Tape / send overlays stay solid & readable over metal */
 .cb-calc .cb-calc-overlay {
   background: var(--cb-calc-metal-0);

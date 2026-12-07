@@ -49,6 +49,14 @@ Done on this branch:
 - Offline support, and one build that runs from any folder
 - Escape closes Tape, the menu's second "Settings" is "Quick settings", Settings lives at
   `#/settings`, and errors show in the top line of the display without moving the keys
+- All of the 2026-12-03 fixes are now in source with tests (they used to exist only as
+  patches to the built files): CLR after an error starts over; units follow the math
+  (in × in = sq in, sq in ÷ in = in, in ÷ in = a plain number, cu in / cu ft, mm² / m²);
+  CONV says what it is showing and outlines that unit's tab; a second fraction key replaces
+  the first; "≈" marks a result rounded to the chosen fraction; the finished problem stays
+  in the top line after "="
+- One change from the December patch: metric volumes switch from cm³ to m³ at 0.1 m³, not
+  0.001 m³. The old switch point rounded 1234 cm³ to 0.0012 m³.
 
 See "Still to do" at the end of this file.
 
@@ -123,10 +131,6 @@ To publish a change: commit and push to `main` — GitHub Pages redeploys `docs/
 
 ## Still to do (rebuild branch)
 
-- Carry over the rest of the 2026-12-03 fixes listed above. They were patched into the built
-  files and are not in source yet: CLR after an error, units through multiplication and
-  division (sq in, cu ft), the CONV indicator, a second fraction key replacing the first,
-  the "≈" mark on rounded results, and showing the finished problem after "=".
 - 32nds: the math already keeps 64ths and Settings offers 1/32 precision, but the fraction
   keys stop at sixteenths. A 32nd can only be typed with the "/" key today.
 - Bring back the cut list (Sticks and Sheets). Its source is on the `source-recovery` branch.

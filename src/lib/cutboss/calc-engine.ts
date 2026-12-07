@@ -24,7 +24,7 @@ export type CalcKey =
   | { t: "mplus" }
   | { t: "mr" }
   | { t: "mc" }
-  | { t: "recall"; inches: number };
+  | { t: "recall"; inches: number; dim?: number };
 
 export interface Chunk {
   inches: number;
@@ -39,6 +39,8 @@ export interface ExprTerm {
   isLength: boolean;
   /** length÷length ratio (unitless display). */
   unitless: boolean;
+  /** What the value measures: 0 plain number, 1 length, 2 area, 3 volume. */
+  dim?: number;
 }
 
 export interface TapeLine {
@@ -47,6 +49,8 @@ export interface TapeLine {
   resultIn: number;
   /** length÷length (and similar) — display as plain ratio, not inches. */
   resultUnitless?: boolean;
+  /** 0 plain number, 1 length, 2 area, 3 volume. Lines saved before this existed lack it. */
+  resultDim?: number;
 }
 
 export interface CalcState {
@@ -80,6 +84,17 @@ export interface CalcState {
    * entry, CLR, +/−/×, etc.
    */
   resultUnitless: boolean;
+  /** What the result measures: 0 plain number, 1 length, 2 area, 3 volume. */
+  resultDim: number;
+  /** Dimension of the last right-hand side, for repeat-equals. */
+  lastRhsDim: number | null;
+  /**
+   * Set right after a fraction key, so a second fraction key replaces the first
+   * instead of adding to it (5, 3/8, 5/8 is 5-5/8, not 6).
+   * "pending": the fraction joined typed digits; base is what was typed before it.
+   * "chunk": the fraction stands alone as the last chunk.
+   */
+  frac: { kind: "pending"; base: string } | { kind: "chunk" } | null;
   /**
    * Leading unary − on a blank expression (no zero-seed left term).
    * Cleared when the first operand is committed or on CLR.
@@ -112,9 +127,67 @@ export function initialCalcState(partial?: Partial<CalcState>): CalcState {
     lastExpr: "",
     error: null,
     resultUnitless: false,
+    resultDim: 1,
+    lastRhsDim: null,
+    frac: null,
     pendingNegate: false,
     ...partial,
   };
+}
+
+/** Dimension of a term: 0 plain number, 1 length, 2 area, 3 volume. */
+function termDim(t: ExprTerm): number {
+  if (typeof t.dim === "number") return t.dim;
+  return t.unitless ? 0 : t.isLength ? 1 : 0;
+}
+
+/** Dimension of a result. Works for the live state and for saved tape lines. */
+export function resultDimOf(r: { resultDim?: number; resultUnitless?: boolean }): number {
+  if (typeof r.resultDim === "number") return r.resultDim;
+  return r.resultUnitless ? 0 : 1;
+}
+
+/** in × in = sq in, sq in ÷ in = in, in ÷ in = plain number. + and − keep the unit. */
+function combineDim(op: Op, a: number, b: number): number {
+  if (op === "×") return a + b;
+  if (op === "÷") return a - b;
+  return a || b;
+}
+
+/** Format a value by what it measures. Values are stored in inches, sq in and cu in. */
+export function formatDimValue(
+  value: number,
+  dim: number,
+  precision: Precision,
+  unit: UnitDisplay,
+): string {
+  if (dim === 1) return formatConv(value, unit, precision);
+  if (dim !== 2 && dim !== 3) return formatUnitless(value);
+  const neg = value < 0 ? "−" : "";
+  const x = Math.abs(value);
+  if (unit === "mm") {
+    const mm = x * Math.pow(25.4, dim);
+    if (dim === 2) {
+      return mm >= 1e5
+        ? `${neg}${formatUnitless(mm / 1e6, 4)} m²`
+        : `${neg}${formatUnitless(mm, 1)} mm²`;
+    }
+    // Switch to m³ at 0.1 m³. (The 2026-12-03 patch switched at 0.001 m³, where
+    // four decimals of m³ rounded a 1234 cm³ result to 0.0012 m³.)
+    return mm >= 1e8
+      ? `${neg}${formatUnitless(mm / 1e9, 4)} m³`
+      : `${neg}${formatUnitless(mm / 1e3, 2)} cm³`;
+  }
+  const feet = unit === "ft-in-frac" || unit === "decimal-ft";
+  const shown = feet ? x / Math.pow(12, dim) : x;
+  const label = dim === 2 ? (feet ? "sq ft" : "sq in") : feet ? "cu ft" : "cu in";
+  return `${neg}${formatUnitless(shown, 3)} ${label}`;
+}
+
+/** True when a length does not land on the chosen fraction, so the readout is rounded. */
+export function isRounded(inches: number, precision: Precision): boolean {
+  const steps = inches * precision;
+  return Math.abs(steps - Math.round(steps)) > 1e-6;
 }
 
 function tapeId(): string {
@@ -170,16 +243,6 @@ function entryIsLength(s: CalcState): boolean {
   return s.chunks.length > 0;
 }
 
-function formatResultValue(
-  value: number,
-  unitless: boolean,
-  precision: Precision,
-  unit: UnitDisplay,
-): string {
-  if (unitless) return formatUnitless(value);
-  return formatConv(value, unit, precision);
-}
-
 /** Format RHS in ×÷ expressions: scalar stays bare; length uses unit format. */
 function formatMulDivRhs(
   value: number,
@@ -221,7 +284,7 @@ export function primaryDisplay(
 ): string {
   // After equals — result alone in the big display (no expression replay).
   if (s.justEquals && !hasEntry(s) && s.ops.length === 0) {
-    return formatResultValue(s.resultIn, s.resultUnitless, precision, displayUnit);
+    return formatDimValue(s.resultIn, resultDimOf(s), precision, displayUnit);
   }
 
   // Multi-op expression — show as typed (terms + ops + pending entry).
@@ -268,10 +331,10 @@ export function primaryDisplay(
   // Typing first operand
   if (hasEntry(s)) return formatOperand(s, precision, displayUnit, inputUnit);
 
-  return formatResultValue(s.resultIn, s.resultUnitless, precision, displayUnit);
+  return formatDimValue(s.resultIn, resultDimOf(s), precision, displayUnit);
 }
 
-function isFracMode(unit: UnitDisplay): boolean {
+export function isFracMode(unit: UnitDisplay): boolean {
   return unit === "in-frac" || unit === "ft-in-frac";
 }
 
@@ -351,11 +414,12 @@ export function applyUnitDisplayChange(
     s.chunks.length === 0 &&
     s.slashNumer === null
   ) {
-    return { ...s, conv: nextUnit };
+    return { ...s, conv: nextUnit, frac: null };
   }
   const inches = shownInches(s, prevUnit);
   return {
     ...s,
+    frac: null,
     chunks: [{ inches, text: formatConv(inches, nextUnit, precision) }],
     pending: "",
     slashNumer: null,
@@ -377,9 +441,15 @@ function pushTape(
   s: CalcState,
   expr: string,
   resultIn: number,
-  resultUnitless = false,
+  dim = 1,
 ): CalcState {
-  const line: TapeLine = { id: tapeId(), expr, resultIn, resultUnitless };
+  const line: TapeLine = {
+    id: tapeId(),
+    expr,
+    resultIn,
+    resultUnitless: dim === 0,
+    resultDim: dim,
+  };
   return { ...s, tape: [line, ...s.tape].slice(0, TAPE_MAX) };
 }
 
@@ -400,6 +470,8 @@ function beginIfEquals(s: CalcState): CalcState {
     lastExpr: "",
     error: null,
     resultUnitless: false,
+    resultDim: 1,
+    frac: null,
     pendingNegate: false,
   };
 }
@@ -418,7 +490,7 @@ function applyOp(a: number, op: Op, b: number): number | { error: string } {
   if (op === "+") return a + b;
   if (op === "−") return a - b;
   if (op === "×") return a * b;
-  if (b === 0) return { error: "Can't divide by zero." };
+  if (b === 0) return { error: "Can't divide by zero. Press CLR to start over." };
   return a / b;
 }
 
@@ -426,16 +498,16 @@ function isMulDiv(op: Op | null | undefined): boolean {
   return op === "×" || op === "÷";
 }
 
-/** ×÷ bind tighter than +−; same precedence left-associative. */
+/** ×÷ bind tighter than +−; same precedence left-associative. Units follow the math. */
 function evaluateExpr(
   terms: ExprTerm[],
   ops: Op[],
-): { value: number; unitless: boolean } | { error: string } {
-  if (terms.length === 0) return { value: 0, unitless: false };
+): { value: number; dim: number } | { error: string } {
+  if (terms.length === 0) return { value: 0, dim: 1 };
   if (ops.length !== terms.length - 1) {
     return { error: "Incomplete expression." };
   }
-  const vals = terms.map((t) => ({ ...t }));
+  const vals = terms.map((t) => ({ value: t.value, dim: termDim(t) }));
   const opList = [...ops];
 
   // Pass 1: × and ÷
@@ -447,9 +519,7 @@ function evaluateExpr(
       const b = vals[i + 1]!;
       const out = applyOp(a.value, op, b.value);
       if (typeof out === "object") return out;
-      const unitless = op === "÷" && b.isLength ? true : a.unitless;
-      const isLength = unitless ? false : a.isLength || b.isLength;
-      vals.splice(i, 2, { value: out, text: "", isLength, unitless });
+      vals.splice(i, 2, { value: out, dim: combineDim(op, a.dim, b.dim) });
       opList.splice(i, 1);
     } else {
       i++;
@@ -464,17 +534,12 @@ function evaluateExpr(
     const b = vals[i + 1]!;
     const out = applyOp(a.value, op, b.value);
     if (typeof out === "object") return out;
-    vals.splice(i, 2, {
-      value: out,
-      text: "",
-      isLength: true,
-      unitless: false,
-    });
+    vals.splice(i, 2, { value: out, dim: combineDim(op, a.dim, b.dim) });
     opList.splice(i, 1);
   }
 
   const last = vals[0]!;
-  return { value: last.value, unitless: last.unitless };
+  return { value: last.value, dim: last.dim };
 }
 
 function formatExpr(terms: ExprTerm[], ops: Op[]): string {
@@ -512,6 +577,7 @@ function entryToTerm(
     text,
     isLength: asMulDiv ? isLength : true,
     unitless: false,
+    dim: !asMulDiv || isLength ? 1 : 0,
   };
 }
 
@@ -540,6 +606,30 @@ export function reduceCalc(
   key: CalcKey,
   precision: Precision = 16,
   unit: UnitDisplay = "in-frac",
+): CalcState {
+  // Right after a fraction joined typed digits (5 then 3/8), more digits or a
+  // decimal point make no sense, and BACK removes only the fraction.
+  const frac = state.frac;
+  if (frac && frac.kind === "pending") {
+    if (key.t === "digit" || key.t === "dot") return state;
+    if (key.t === "back") {
+      return { ...state, pending: frac.base, frac: null, error: null, justEquals: false };
+    }
+  }
+  const next = reduceKey(state, key, precision, unit);
+  // Any key other than another fraction ends fraction-replace mode.
+  // CONV and M+ only look at the entry, so they leave it alone.
+  if (next.frac && key.t !== "frac" && key.t !== "conv" && key.t !== "mplus") {
+    return { ...next, frac: null };
+  }
+  return next;
+}
+
+function reduceKey(
+  state: CalcState,
+  key: CalcKey,
+  precision: Precision,
+  unit: UnitDisplay,
 ): CalcState {
   switch (key.t) {
     case "digit":
@@ -571,7 +661,7 @@ export function reduceCalc(
     case "mc":
       return { ...state, memoryIn: 0, error: null };
     case "recall":
-      return onRecall(state, key.inches, precision, unit);
+      return onRecall(state, key.inches, precision, unit, key.dim ?? 1);
   }
 }
 
@@ -622,15 +712,31 @@ function onFrac(s: CalcState, num: number, den: number, unit: UnitDisplay): Calc
   s = beginIfEquals(s);
   const f = num / den;
   const label = `${num}/${den}`;
+  // A second fraction key replaces the first instead of adding to it.
+  if (s.frac && s.frac.kind === "pending") {
+    return { ...s, pending: trimNum(Number(s.frac.base || 0) + f), error: null };
+  }
+  if (s.frac && s.frac.kind === "chunk" && s.chunks.length > 0) {
+    return {
+      ...s,
+      chunks: [...s.chunks.slice(0, -1), { inches: f, text: label }],
+      error: null,
+    };
+  }
   if (s.slashNumer !== null) {
     s = { ...s, slashNumer: null, pending: "" };
   }
   const p = pendingScalar(s);
   if (p !== null && s.slashNumer === null && s.pending !== "") {
     const mixed = p + f;
-    return { ...s, pending: trimNum(mixed), error: null };
+    return {
+      ...s,
+      pending: trimNum(mixed),
+      frac: { kind: "pending", base: s.pending },
+      error: null,
+    };
   }
-  return commitChunk(s, f, label);
+  return { ...commitChunk(s, f, label), frac: { kind: "chunk" } };
 }
 
 function onOperator(s: CalcState, op: Op, precision: Precision, unit: UnitDisplay): CalcState {
@@ -640,12 +746,15 @@ function onOperator(s: CalcState, op: Op, precision: Precision, unit: UnitDispla
   const clearUnitlessForOp = op !== "÷";
 
   if (s.justEquals) {
-    const unitless = clearUnitlessForOp ? false : s.resultUnitless;
+    // Continue from the result with its real unit: a 50 sq in result stays an area.
+    const dim = resultDimOf(s);
+    const unitless = dim === 0;
     const term: ExprTerm = {
       value: s.resultIn,
-      text: formatResultValue(s.resultIn, unitless, precision, unit),
-      isLength: !unitless,
+      text: formatDimValue(s.resultIn, dim, precision, unit),
+      isLength: dim === 1,
       unitless,
+      dim,
     };
     const terms = [term];
     const ops: Op[] = [op];
@@ -746,14 +855,12 @@ function onEquals(s: CalcState, precision: Precision, unit: UnitDisplay): CalcSt
   if (s.justEquals && s.lastOp !== null && s.lastRhs !== null) {
     const out = applyOp(s.resultIn, s.lastOp, s.lastRhs);
     if (typeof out === "object") return { ...s, error: out.error };
-    const unitless = s.resultUnitless;
-    const leftFmt = formatResultValue(s.resultIn, unitless, precision, unit);
-    const rhsFmt =
-      s.lastOp === "×" || s.lastOp === "÷"
-        ? formatMulDivRhs(s.lastRhs, false, precision, unit)
-        : formatOpLeft(s.lastRhs, precision, unit);
+    const rhsDim = s.lastRhsDim ?? (isMulDiv(s.lastOp) ? 0 : 1);
+    const dim = combineDim(s.lastOp, resultDimOf(s), rhsDim);
+    const leftFmt = formatDimValue(s.resultIn, resultDimOf(s), precision, unit);
+    const rhsFmt = formatDimValue(s.lastRhs, rhsDim, precision, unit);
     const expr = `${leftFmt} ${s.lastOp} ${rhsFmt}`;
-    const outFmt = formatResultValue(out, unitless, precision, unit);
+    const outFmt = formatDimValue(out, dim, precision, unit);
     return pushTape(
       {
         ...s,
@@ -767,12 +874,13 @@ function onEquals(s: CalcState, precision: Precision, unit: UnitDisplay): CalcSt
         slashNumer: null,
         justEquals: true,
         lastExpr: expr,
-        resultUnitless: unitless,
+        resultUnitless: dim === 0,
+        resultDim: dim,
         pendingNegate: false,
       },
       `${expr}  =  ${outFmt}`,
       out,
-      unitless,
+      dim,
     );
   }
 
@@ -780,7 +888,8 @@ function onEquals(s: CalcState, precision: Precision, unit: UnitDisplay): CalcSt
   if (s.ops.length > 0 && s.terms.length === s.ops.length) {
     let terms = s.terms;
     let lastRhs: number;
-    let lastOp = s.ops[s.ops.length - 1]!;
+    let rhsDim = 0;
+    const lastOp = s.ops[s.ops.length - 1]!;
     const hadEntry = hasEntry(s);
 
     if (hadEntry) {
@@ -788,6 +897,7 @@ function onEquals(s: CalcState, precision: Precision, unit: UnitDisplay): CalcSt
       const term = entryToTerm(s, precedingOp, precision, unit);
       terms = [...terms, term];
       lastRhs = term.value;
+      rhsDim = termDim(term);
     } else {
       // Pending-unary: reuse last term as RHS (7 + = → 14; 5 × = → 25 in display unit).
       const left = terms[terms.length - 1]!;
@@ -813,9 +923,9 @@ function onEquals(s: CalcState, precision: Precision, unit: UnitDisplay): CalcSt
     const evaluated = evaluateExpr(terms, s.ops);
     if ("error" in evaluated) return { ...s, error: evaluated.error };
 
-    const { value: out, unitless } = evaluated;
+    const { value: out, dim } = evaluated;
     const expr = formatExpr(terms, s.ops);
-    const outFmt = formatResultValue(out, unitless, precision, unit);
+    const outFmt = formatDimValue(out, dim, precision, unit);
     return pushTape(
       {
         ...s,
@@ -830,13 +940,15 @@ function onEquals(s: CalcState, precision: Precision, unit: UnitDisplay): CalcSt
         justEquals: true,
         lastOp,
         lastRhs,
+        lastRhsDim: rhsDim,
         lastExpr: expr,
-        resultUnitless: unitless,
+        resultUnitless: dim === 0,
+        resultDim: dim,
         pendingNegate: false,
       },
       `${expr}  =  ${outFmt}`,
       out,
-      unitless,
+      dim,
     );
   }
 
@@ -866,11 +978,12 @@ function onEquals(s: CalcState, precision: Precision, unit: UnitDisplay): CalcSt
       lastRhs: null,
       lastExpr: expr,
       resultUnitless: false,
+      resultDim: 1,
       pendingNegate: false,
     },
     expr,
     value,
-    false,
+    1,
   );
 }
 
@@ -886,7 +999,32 @@ function onBack(s: CalcState): CalcState {
 }
 
 function onClr(s: CalcState): CalcState {
-  if (hasEntry(s) || s.error || s.pendingNegate) {
+  // After an error nothing on screen can be trusted, so CLR starts over.
+  // (Before: 5 ÷ 0 =, CLR, 3 = still divided by the stale 5.)
+  if (s.error) {
+    return {
+      ...s,
+      chunks: [],
+      pending: "",
+      slashNumer: null,
+      terms: [],
+      ops: [],
+      accIn: null,
+      op: null,
+      resultIn: 0,
+      justEquals: false,
+      lastOp: null,
+      lastRhs: null,
+      lastRhsDim: null,
+      lastExpr: "",
+      error: null,
+      resultUnitless: false,
+      resultDim: 1,
+      frac: null,
+      pendingNegate: false,
+    };
+  }
+  if (hasEntry(s) || s.pendingNegate) {
     return {
       ...s,
       chunks: [],
@@ -923,6 +1061,7 @@ function onClr(s: CalcState): CalcState {
     justEquals: false,
     error: null,
     resultUnitless: false,
+    resultDim: 1,
     pendingNegate: false,
   };
 }
@@ -942,9 +1081,31 @@ function onMR(s: CalcState, precision: Precision = 16, unit: UnitDisplay = "in-f
   return onRecall(s, s.memoryIn, precision, unit);
 }
 
-function onRecall(s: CalcState, inches: number, precision: Precision, unit: UnitDisplay = "in-frac"): CalcState {
+function onRecall(
+  s: CalcState,
+  inches: number,
+  precision: Precision,
+  unit: UnitDisplay = "in-frac",
+  dim = 1,
+): CalcState {
   // Preserve leading unary −: MR after blank − loads a negated length entry.
   const signed = s.pendingNegate ? -inches : inches;
+  // An area, volume or plain number comes back as a plain number, never as a length.
+  if (dim !== 1) {
+    return {
+      ...s,
+      chunks: [],
+      pending: trimNum(Number(signed.toFixed(4))),
+      slashNumer: null,
+      justEquals: false,
+      lastExpr: "",
+      error: null,
+      resultUnitless: false,
+      resultDim: 1,
+      frac: null,
+      pendingNegate: false,
+    };
+  }
   const text = formatConv(signed, unit, precision);
   return {
     ...s,

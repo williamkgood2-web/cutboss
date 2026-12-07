@@ -23,6 +23,11 @@ export const UNIT_MODE_OPTIONS: { value: UnitDisplay; label: string }[] = [
   { value: "mm", label: "MM" },
 ];
 
+/** Short name of a unit, as printed on its tab ("FT-IN"). */
+export function unitLabel(unit: UnitDisplay): string {
+  return UNIT_MODE_OPTIONS.find((o) => o.value === unit)?.label ?? unit;
+}
+
 export type LengthFmt = { precision: Precision; unit: UnitDisplay };
 
 export function snapInternal(inches: number): number {

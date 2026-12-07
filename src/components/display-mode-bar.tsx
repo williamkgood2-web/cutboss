@@ -11,15 +11,19 @@ export function DisplayModeBar({
   value,
   onChange,
   wood = false,
+  glance,
 }: {
   value: UnitDisplay;
   onChange: (value: UnitDisplay) => void;
   wood?: boolean;
+  /** The unit CONV is showing right now. Its tab gets an outline when it is not the selected one. */
+  glance?: UnitDisplay;
 }) {
   return (
     <div role="group" aria-label="Units" className="grid grid-cols-5 gap-1">
       {UNIT_MODE_OPTIONS.map((option) => {
         const selected = option.value === value;
+        const glanced = !selected && glance !== undefined && option.value === glance;
         return (
           <button
             key={option.value}
@@ -27,6 +31,7 @@ export function DisplayModeBar({
             aria-pressed={selected}
             aria-label={option.label}
             data-wood={wood ? (selected ? "cherry" : "ebony") : undefined}
+            data-glance={glanced ? "" : undefined}
             onClick={() => {
               hapticLight();
               onChange(option.value);
