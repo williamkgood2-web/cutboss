@@ -5,9 +5,15 @@ Grok build (https://cutboss.grok.me) fixed.
 
 **Live:** https://williamkgood2-web.github.io/cutboss/
 
+**Preview of the rebuild:** https://williamkgood2-web.github.io/cutboss/next/
+(the `rebuild` branch at 2e108ee, built with `npm run build` and copied into `docs/next/`).
+It is a separate copy: the live app above is unchanged. Both read the same saved settings,
+memory and tape on a device. To take the preview down, delete `docs/next/`.
+
 ## Layout
 
 - `docs/` — the site GitHub Pages serves (built for the `/cutboss/` address)
+- `docs/next/` — preview build of the rebuild branch; not produced by `patch.mjs`
 - `patch/` — `patch.mjs` plus the original Grok build files it starts from
 - `server.mjs` — local preview that behaves like GitHub Pages
 
