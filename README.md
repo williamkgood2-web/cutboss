@@ -1,4 +1,60 @@
-# CutBoss (OneSixteenth) — fixed copy
+# OneSixteenth
+
+Shop math calculator: feet-inches, fractions, and tape. Runs in the browser, works offline,
+and keeps everything on the device. No account, no server.
+
+This branch (`rebuild`) is the app rebuilt from real source. The live site still comes from
+`docs/` on `main` until this branch is ready to replace it.
+
+## Run it
+
+Needs Node.js 22 or newer.
+
+```
+npm install
+npm run dev        # work on it, with live reload
+npm test           # calculator math tests
+npm run build      # writes the finished site to dist/
+npm run preview    # open the built site locally
+```
+
+## What's where
+
+- `src/lib/cutboss/`: the calculator math, formatting, saved settings, and their tests
+- `src/components/`: the screens. `calc-keypad.tsx` is the calculator
+- `src/lib/wood.ts` and the "Hardwood keys" section of `src/styles.css`: the keypad look
+- `src/assets/wood/`: the four wood boards the keys are cut from (1440 x 2752)
+- `design/wood/`: full-size masters of the boards (2160 x 4128)
+- `tools/wood/`: the Python scripts that draw the boards
+- `public/sw.js`: keeps a copy of the app on the device so it opens with no signal
+
+## The keypad
+
+Each species is one board the size of the whole keypad, and every key shows the part of its
+board that sits under it. Grain runs through neighboring keys, and the gaps swallow it like a
+saw kerf. Species follow a common calculator's color grouping: ebony for numbers, purpleheart
+for operators and functions, cherry for the keys that commit (=, FT, IN), maple for CLR.
+
+The boards are drawn by `tools/wood/gen_wood2.py`, not photographed. To swap in photos of real
+boards, replace the four files in `src/assets/wood/` with images of the same proportions
+(360 : 688, grain running left to right).
+
+## Status
+
+Done on this branch:
+
+- Calculator, tape, memory, unit modes, settings and backup, carried over from the newest
+  source (2026-09-20) with every tie to the Grok template removed
+- New keypad: grain-matched boards, key depth, press travel
+- Offline support, and one build that runs from any folder
+- Escape closes Tape, the menu's second "Settings" is "Quick settings", Settings lives at
+  `#/settings`, and errors show in the top line of the display without moving the keys
+
+See "Still to do" at the end of this file.
+
+---
+
+# Earlier: the patched copy on `main`
 
 Shop math calculator — feet-inches, fractions, and tape — with the bugs from the original
 Grok build (https://cutboss.grok.me) fixed.
@@ -62,3 +118,16 @@ To publish a change: commit and push to `main` — GitHub Pages redeploys `docs/
 > 8. After =, show the finished problem (e.g. `8'-5⅜ + 2'-2⅞ =`) faintly in the top line of the display.
 > 9. In the menu, rename the expandable "Settings" button to "Quick settings" so Settings isn't listed twice.
 > 10. Rename the Settings route from /jobs to /settings and redirect /jobs to /settings.
+
+---
+
+## Still to do (rebuild branch)
+
+- Carry over the rest of the 2026-12-03 fixes listed above. They were patched into the built
+  files and are not in source yet: CLR after an error, units through multiplication and
+  division (sq in, cu ft), the CONV indicator, a second fraction key replacing the first,
+  the "≈" mark on rounded results, and showing the finished problem after "=".
+- 32nds: the math already keeps 64ths and Settings offers 1/32 precision, but the fraction
+  keys stop at sixteenths. A 32nd can only be typed with the "/" key today.
+- Bring back the cut list (Sticks and Sheets). Its source is on the `source-recovery` branch.
+- Switch the live site over to this build.

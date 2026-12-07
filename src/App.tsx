@@ -1,0 +1,46 @@
+import { useEffect, useState } from "react";
+import { AppProviders } from "@/components/app-providers";
+import { AppShell } from "@/components/app-shell";
+import { CalcKeypad } from "@/components/calc-keypad";
+import { AppNotFound } from "@/components/not-found";
+import { SettingsPanel } from "@/components/settings-panel";
+import { useCutBoss } from "@/lib/cutboss/store";
+import type { UnitDisplay } from "@/lib/cutboss/types";
+import { useRoute } from "@/lib/route";
+
+function CalcPage() {
+  const precision = useCutBoss((s) => s.settings.precision);
+  // The unit saved in Settings is the starting point. Switching units on the
+  // calculator is for this session only and never rewrites the saved setting.
+  const settingsUnit = useCutBoss((s) => s.settings.unitDisplay);
+  const [calcUnit, setCalcUnit] = useState<UnitDisplay>(settingsUnit);
+
+  useEffect(() => {
+    setCalcUnit(settingsUnit);
+  }, [settingsUnit]);
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col pb-3">
+      <CalcKeypad precision={precision} unit={calcUnit} onUnitChange={setCalcUnit} />
+    </div>
+  );
+}
+
+function SettingsPage() {
+  return (
+    <div id="settings" className="flex flex-col gap-8 pb-4">
+      <SettingsPanel />
+    </div>
+  );
+}
+
+export function App() {
+  const route = useRoute();
+  return (
+    <AppProviders>
+      <AppShell>
+        {route === "calc" ? <CalcPage /> : route === "settings" ? <SettingsPage /> : <AppNotFound />}
+      </AppShell>
+    </AppProviders>
+  );
+}
