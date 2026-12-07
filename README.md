@@ -6,7 +6,7 @@ Grok build (https://cutboss.grok.me) fixed.
 **Live:** https://williamkgood2-web.github.io/cutboss/
 
 **Preview of the rebuild:** https://williamkgood2-web.github.io/cutboss/next/
-(the `rebuild` branch at c094ff5, built with `npm run build` and copied into `docs/next/`).
+(the `rebuild` branch at 9b79030, built with `npm run build` and copied into `docs/next/`).
 It is a separate copy: the live app above is unchanged. Both read the same saved settings,
 memory and tape on a device. To take the preview down, delete `docs/next/`.
 
