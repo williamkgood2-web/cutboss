@@ -20,6 +20,7 @@ Which folder is newest for what:
 
 - `node_modules`
 - `AGENTS.md`, `.grok/`, `.project_id`, `.node_modules.lock`, `*.log`: Grok Build platform files, not app source
+- Generated Android copies that the Android project's own `.gitignore` excludes: `android/app/src/main/assets/`, `android/app/src/main/res/xml/config.xml` and `android/capacitor-cordova-android-plugins/`. Running `npx cap sync android` recreates them from `web-app/www/`, which is saved here.
 
 Everything else matches the Drive archives file for file.
 
