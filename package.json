@@ -9,7 +9,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-strip-types --test \"src/lib/cutboss/*.test.ts\" \"src/lib/optimize/*.test.ts\""
+    "test": "node --experimental-strip-types --test \"src/lib/cutboss/*.test.ts\" \"src/lib/optimize/*.test.ts\" \"src/lib/run/*.test.ts\""
   },
   "dependencies": {
     "@fontsource/barlow": "^5.3.0",

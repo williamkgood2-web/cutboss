@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from "react";
 import { createPortal } from "react-dom";
-import { Calculator, FolderOpen, Menu, Ruler, Settings2, Square, X } from "lucide-react";
+import { Calculator, Columns3, FolderOpen, Menu, Ruler, Settings2, Square, X } from "lucide-react";
 import { SettingsPanel } from "@/components/settings-panel";
 import { Button } from "@/components/ui/button";
 import { HREF } from "@/lib/route";
@@ -10,6 +10,7 @@ const NAV = [
   { href: HREF.calc, label: "Calc", icon: Calculator },
   { href: HREF.sticks, label: "Sticks", icon: Ruler },
   { href: HREF.sheets, label: "Sheets", icon: Square },
+  { href: HREF.run, label: "Cabinet run", icon: Columns3 },
   { href: HREF.jobs, label: "Jobs", icon: FolderOpen },
   { href: HREF.settings, label: "Settings", icon: Settings2 },
 ] as const;

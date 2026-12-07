@@ -9,6 +9,7 @@ import { useCutBoss } from "@/lib/cutboss/store";
 import type { UnitDisplay } from "@/lib/cutboss/types";
 import { useRoute, type Route } from "@/lib/route";
 import { JobsPage } from "@/pages/jobs";
+import { RunPage } from "@/pages/run";
 import { SheetsPage } from "@/pages/sheets";
 import { SticksPage } from "@/pages/sticks";
 
@@ -46,6 +47,8 @@ function Screen({ route }: { route: Route }) {
       return <SticksPage />;
     case "sheets":
       return <SheetsPage />;
+    case "run":
+      return <RunPage />;
     case "jobs":
       return <JobsPage />;
     case "settings":

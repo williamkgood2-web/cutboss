@@ -2,8 +2,8 @@
 
 Shop math for trim and cabinet work: a feet-inch-fraction calculator with a tape, and cut
 lists that plan your cuts (Sticks for lineal stock, Sheets for sheet goods) with a vault for
-leftovers. Runs in the browser, works offline, and keeps everything on the device. No account,
-no server.
+leftovers, and a cabinet run and filler tool. Runs in the browser, works offline, and keeps
+everything on the device. No account, no server.
 
 This branch (`rebuild`) is the app rebuilt from real source. The live site still comes from
 `docs/` on `main` until this branch is ready to replace it.
@@ -24,10 +24,11 @@ npm run preview    # open the built site locally
 
 - `src/lib/cutboss/`: the calculator math, formatting, jobs, saved data, and their tests
 - `src/lib/optimize/`: the Sticks and Sheets cut planners and their tests
-- `src/pages/`: the Sticks, Sheets and Jobs screens
+- `src/lib/run/`: the cabinet run and filler math, its tests, and the working run's saved state
+- `src/pages/`: the Sticks, Sheets, Run and Jobs screens
 - `src/components/`: everything the screens are built from. `calc-keypad.tsx` is the calculator
-- `src/lib/route.ts`: the five screens and their addresses (`#/`, `#/sticks`, `#/sheets`,
-  `#/jobs`, `#/settings`)
+- `src/lib/route.ts`: the six screens and their addresses (`#/`, `#/sticks`, `#/sheets`,
+  `#/run`, `#/jobs`, `#/settings`)
 - `src/lib/wood.ts` and the "Hardwood keys" section of `src/styles.css`: the keypad look
 - `src/assets/wood/`: the four wood boards the keys are cut from (1440 x 2752)
 - `design/wood/`: full-size masters of the boards (2160 x 4128)
@@ -171,8 +172,26 @@ Worth checking on a real job:
   With two 16-footers on the truck, "By room" still planned four new sticks. That is how the
   September code behaved too.
 
+## Cabinet run and filler (new, 2026-12-06)
+
+The Run screen has two halves.
+
+- **Run:** wall width minus boxes and appliance openings gives what is left, split across the
+  number of fillers you set. The split lands on the fraction chosen in Settings, so every
+  width is one you can set a saw to: 3 1/16" across two fillers is 1 9/16" and 1 1/2", and
+  they always add up to the leftover exactly. Boxes wider than the wall are called out with
+  how much they are over.
+- **Scribe a filler:** enter the gap from the box to the wall at the top, middle and bottom
+  (middle is optional) and how much to leave on for scribing. It gives the rip width (widest
+  gap plus the allowance), how far the wall runs out, and what comes off at each height.
+
+It is a first version, built from a description and not yet checked against a real install.
+It is free (no unlock). The working run is kept on the device under its own key
+(`onesixteenth-run`) and is not tied to a job yet. There is no standards check (maximum
+filler width, for example).
+
 ## Still to do (rebuild branch)
 
-- Cabinet run and filler tool.
 - Connect a checkout to the unlock.
 - Switch the live site over to this build.
+- Decide whether Sticks should use the stock on the truck before adding to the buy list.

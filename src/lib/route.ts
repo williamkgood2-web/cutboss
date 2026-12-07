@@ -5,6 +5,7 @@ export const HREF = {
   calc: "#/",
   sticks: "#/sticks",
   sheets: "#/sheets",
+  run: "#/run",
   jobs: "#/jobs",
   settings: "#/settings",
 } as const;
