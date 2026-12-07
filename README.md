@@ -1,12 +1,14 @@
 # OneSixteenth
 
-Shop math for trim and cabinet work: a feet-inch-fraction calculator with a tape, and cut
-lists that plan your cuts (Sticks for lineal stock, Sheets for sheet goods) with a vault for
+Shop math for trim and cabinet work: a feet-inch-fraction calculator with a tape, cut lists
+that plan your cuts (Sticks for lineal stock, Sheets for sheet goods) with a vault for
 leftovers, and a cabinet run and filler tool. Runs in the browser, works offline, and keeps
 everything on the device. No account, no server.
 
-This branch (`rebuild`) is the app rebuilt from real source. The live site still comes from
-`docs/` on `main` until this branch is ready to replace it.
+**Live:** https://williamkgood2-web.github.io/cutboss/
+
+The live site is built from the source in this repo. It replaced the patched copy of the
+Grok build on 2026-12-06 (see History at the end).
 
 ## Run it
 
@@ -17,8 +19,19 @@ npm install
 npm run dev        # work on it, with live reload
 npm test           # calculator, cut list and optimizer tests
 npm run build      # writes the finished site to dist/
+npm run build:pages  # writes the site GitHub Pages serves, to docs/
 npm run preview    # open the built site locally
 ```
+
+## Publish a change
+
+GitHub Pages serves the `docs/` folder on `main`.
+
+1. Make the change in `src/` and run `npm test`.
+2. Run `npm run build:pages`. It rebuilds `docs/` from scratch.
+3. Commit the source and `docs/` together and get them onto `main`. The site updates in
+   about a minute. A phone that already has the app picks up the new version on its next
+   visit with a signal.
 
 ## What's where
 
@@ -35,6 +48,11 @@ npm run preview    # open the built site locally
 - `tools/wood/`: the Python scripts that draw the boards
 - `public/sw.js`: keeps a copy of the app on the device so it opens with no signal. The build
   (`vite.config.ts`) lists every built file in it, so the whole app is saved on the first visit
+- `docs/`: the built site that GitHub Pages serves. Written by `npm run build:pages`; do not
+  edit it by hand
+- `legacy/patch/`: how the first GitHub copy was made (see History). Retired
+- `server.mjs`, `Start CutBoss.cmd`: serve `docs/` locally at the same address GitHub uses
+  (http://localhost:5179/cutboss/)
 
 ## The keypad
 
@@ -47,97 +65,7 @@ The boards are drawn by `tools/wood/gen_wood2.py`, not photographed. To swap in 
 boards, replace the four files in `src/assets/wood/` with images of the same proportions
 (360 : 688, grain running left to right).
 
-## Status
-
-Done on this branch:
-
-- Calculator, tape, memory, unit modes, settings and backup, carried over from the newest
-  source (2026-09-20) with every tie to the Grok template removed
-- New keypad: grain-matched boards, key depth, press travel
-- Offline support, and one build that runs from any folder
-- Escape closes Tape, the menu's second "Settings" is "Quick settings", Settings lives at
-  `#/settings`, and errors show in the top line of the display without moving the keys
-- All of the 2026-12-03 fixes are now in source with tests (they used to exist only as
-  patches to the built files): CLR after an error starts over; units follow the math
-  (in × in = sq in, sq in ÷ in = in, in ÷ in = a plain number, cu in / cu ft, mm² / m²);
-  CONV says what it is showing and outlines that unit's tab; a second fraction key replaces
-  the first; "≈" marks a result rounded to the chosen fraction; the finished problem stays
-  in the top line after "="
-- One change from the December patch: metric volumes switch from cm³ to m³ at 0.1 m³, not
-  0.001 m³. The old switch point rounded 1234 cm³ to 0.0012 m³.
-
-See "Still to do" at the end of this file.
-
----
-
-# Earlier: the patched copy on `main`
-
-Shop math calculator — feet-inches, fractions, and tape — with the bugs from the original
-Grok build (https://cutboss.grok.me) fixed.
-
-**Live:** https://williamkgood2-web.github.io/cutboss/
-
-## Layout
-
-- `docs/` — the site GitHub Pages serves (built for the `/cutboss/` address)
-- `patch/` — `patch.mjs` plus the original Grok build files it starts from
-- `server.mjs` — local preview that behaves like GitHub Pages
-
-## Run it locally
-
-Double-click **Start CutBoss.cmd** (needs Node.js), or run `node server.mjs`,
-then open http://localhost:5179/cutboss/
-
-## What was fixed
-
-| # | Problem | Fix |
-|---|---------|-----|
-| 1 | After "Can't divide by zero", CLR left the old `5 ÷` waiting, so the next answer was wrong | CLR after an error wipes the whole calculation |
-| 2 | 10" × 5" showed **50"** | Units are tracked: in × in = **sq in**, ft × ft = **sq ft**, mm → mm²/m², three lengths = cubic. Area ÷ length = length, length ÷ length = plain number, length × number = length |
-| 3 | CONV changed the readout but the unit tabs still showed the old unit | The unit being viewed gets an outline on the tabs, and the display says "Viewing MM · any key returns to FT-IN" |
-| 4 | Tapping 5, ⅜, ⅝ silently added up to 6 | A second fraction replaces the first (5⅝). Digits after a fraction are ignored. BACK removes the fraction and returns to 5 |
-| 5 | Rounded fractions looked exact (5 ÷ 3 showed 1 11/16") | Rounded results show **≈** in the display and the tape |
-| – | Error text was tiny and pushed the keypad down | Error now sits in the top line of the display, larger, no layout shift |
-| – | Escape didn't close Tape | It does now |
-| – | You couldn't see the problem after pressing = | The top line shows the last problem, e.g. `8'-5⅜ + 2'-2⅞ =` |
-| – | Menu listed "Settings" twice | The expandable one is now "Quick settings" |
-| – | Settings page lived at `/jobs` | Now `/settings` (old `/jobs` links redirect) |
-
-## How this copy was made
-
-Grok only serves the built app, not its source, so `patch/patch.mjs` applies the fixes to the built
-files saved in `patch/original/` and writes the result into `docs/`. It also re-points every path to
-`/cutboss/` (GitHub Pages project address) and adds `.nojekyll`, `404.html` and a `/jobs` redirect.
-Re-run with (the last argument is the web path; use `""` to host at a site root):
-
-```
-node patch/patch.mjs patch/original docs /cutboss
-```
-
-In Git Bash, prefix with `MSYS_NO_PATHCONV=1` so `/cutboss` isn't turned into a Windows path.
-
-To publish a change: commit and push to `main` — GitHub Pages redeploys `docs/` in about a minute.
-
----
-
-## Prompt to paste into Grok
-
-> Please fix these bugs in the calculator. Don't add new features.
->
-> 1. After an error (like "Can't divide by zero"), pressing CLR must reset the whole calculation, including any pending operator and earlier terms. Right now 5 ÷ 0 =, CLR, 3 = gives 1 11/16 (it still divides by 5).
-> 2. Track units through calculations. Length × length is an area: show sq in in IN / IN DEC, sq ft in FT-IN / FT DEC, mm² (or m² when large) in MM. Three lengths multiplied is a volume (cu in / cu ft / cm³ or m³). Area ÷ length = length. Length ÷ length = plain number. Length × or ÷ a plain number stays a length. Store the unit type on tape entries too, and when a non-length tape entry is recalled, bring it back as a plain number.
-> 3. When CONV is showing a different unit than the selected unit tab, outline that unit's tab (keep the selected tab filled) and show "Viewing <unit> · any key returns to <selected unit>" in the top line of the display.
-> 4. Fraction keys: if a fraction was just added to the typed number, another fraction key replaces it instead of adding (5, ⅜, ⅝ → 5⅝, not 6). After a fraction, ignore digit and decimal-point keys. BACK right after a fraction removes only the fraction.
-> 5. When a fractional result is rounded to the precision setting, prefix it with "≈" in the display and in the tape.
-> 6. Move the error message into the top line of the display (right side, text-sm, semibold, red) so it doesn't push the keypad down. Change the message to "Can't divide by zero. Press CLR to start over."
-> 7. Pressing Escape closes the Tape panel.
-> 8. After =, show the finished problem (e.g. `8'-5⅜ + 2'-2⅞ =`) faintly in the top line of the display.
-> 9. In the menu, rename the expandable "Settings" button to "Quick settings" so Settings isn't listed twice.
-> 10. Rename the Settings route from /jobs to /settings and redirect /jobs to /settings.
-
----
-
-## The cut list (back in, 2026-12-06)
+## The cut list
 
 Sticks, Sheets, the offcut vault and Jobs come from the 2026-09-14 source (see the
 `source-recovery` branch), moved onto plain code: no sign-in, database, server or router
@@ -173,7 +101,7 @@ Worth checking on a real job:
   With two 16-footers on the truck, "By room" still planned four new sticks. That is how the
   September code behaved too.
 
-## Cabinet run and filler (new, 2026-12-06)
+## Cabinet run and filler
 
 The Run screen has two halves.
 
@@ -191,8 +119,76 @@ It is free (no unlock). The working run is kept on the device under its own key
 (`onesixteenth-run`) and is not tied to a job yet. There is no standards check (maximum
 filler width, for example).
 
-## Still to do (rebuild branch)
+## The calculator
 
-- Connect a checkout to the unlock.
-- Switch the live site over to this build.
+- Calculator, tape, memory, unit modes, settings and backup, carried over from the newest
+  source (2026-09-20) with every tie to the Grok template removed
+- New keypad: grain-matched boards, key depth, press travel
+- Offline support, and one build that runs from any folder
+- Escape closes Tape, the menu's second "Settings" is "Quick settings", Settings lives at
+  `#/settings`, and errors show in the top line of the display without moving the keys
+- All of the 2026-12-03 fixes are now in source with tests (they used to exist only as
+  patches to the built files): CLR after an error starts over; units follow the math
+  (in × in = sq in, sq in ÷ in = in, in ÷ in = a plain number, cu in / cu ft, mm² / m²);
+  CONV says what it is showing and outlines that unit's tab; a second fraction key replaces
+  the first; "≈" marks a result rounded to the chosen fraction; the finished problem stays
+  in the top line after "="
+- One change from the December patch: metric volumes switch from cm³ to m³ at 0.1 m³, not
+  0.001 m³. The old switch point rounded 1234 cm³ to 0.0012 m³.
+
+## Still to do
+
+- Connect a checkout to the unlock. Until then the "$19.99 lifetime" button unlocks with no
+  charge.
 - Decide whether Sticks should use the stock on the truck before adding to the buy list.
+- Check the cabinet run and filler tool against a real install.
+- Photograph real boards for the keys (drop-in replacement, see The keypad).
+
+---
+
+# History: the patched copy (retired)
+
+Until 2026-12-06 the live site was a patched copy of the built files from the original Grok
+app (https://cutboss.grok.me), because Grok only served the built app and not its source.
+The source was later recovered from Drive (branch `source-recovery`) and the app was rebuilt
+from it, which is what this repo now holds.
+
+## What the patches fixed
+
+These fixes are all in the source now, with tests.
+
+| # | Problem | Fix |
+|---|---------|-----|
+| 1 | After "Can't divide by zero", CLR left the old `5 ÷` waiting, so the next answer was wrong | CLR after an error wipes the whole calculation |
+| 2 | 10" × 5" showed **50"** | Units are tracked: in × in = **sq in**, ft × ft = **sq ft**, mm → mm²/m², three lengths = cubic. Area ÷ length = length, length ÷ length = plain number, length × number = length |
+| 3 | CONV changed the readout but the unit tabs still showed the old unit | The unit being viewed gets an outline on the tabs, and the display says "Viewing MM · any key returns to FT-IN" |
+| 4 | Tapping 5, ⅜, ⅝ silently added up to 6 | A second fraction replaces the first (5⅝). Digits after a fraction are ignored. BACK removes the fraction and returns to 5 |
+| 5 | Rounded fractions looked exact (5 ÷ 3 showed 1 11/16") | Rounded results show **≈** in the display and the tape |
+| – | Error text was tiny and pushed the keypad down | Error now sits in the top line of the display, larger, no layout shift |
+| – | Escape didn't close Tape | It does now |
+| – | You couldn't see the problem after pressing = | The top line shows the last problem, e.g. `8'-5⅜ + 2'-2⅞ =` |
+| – | Menu listed "Settings" twice | The expandable one is now "Quick settings" |
+| – | Settings page lived at `/jobs` | Now `/settings` (old `/jobs` links redirect) |
+
+## How the patched copy was made
+
+Grok only serves the built app, not its source, so `legacy/patch/patch.mjs` applies the fixes to the built
+files saved in `legacy/patch/original/` and writes the result into `docs/`. It also re-points every path to
+`/cutboss/` (GitHub Pages project address) and adds `.nojekyll`, `404.html` and a `/jobs` redirect.
+
+Do not run it against `docs/` any more: it would write the old app over the live one.
+
+## Prompt that was written for Grok
+
+> Please fix these bugs in the calculator. Don't add new features.
+>
+> 1. After an error (like "Can't divide by zero"), pressing CLR must reset the whole calculation, including any pending operator and earlier terms. Right now 5 ÷ 0 =, CLR, 3 = gives 1 11/16 (it still divides by 5).
+> 2. Track units through calculations. Length × length is an area: show sq in in IN / IN DEC, sq ft in FT-IN / FT DEC, mm² (or m² when large) in MM. Three lengths multiplied is a volume (cu in / cu ft / cm³ or m³). Area ÷ length = length. Length ÷ length = plain number. Length × or ÷ a plain number stays a length. Store the unit type on tape entries too, and when a non-length tape entry is recalled, bring it back as a plain number.
+> 3. When CONV is showing a different unit than the selected unit tab, outline that unit's tab (keep the selected tab filled) and show "Viewing <unit> · any key returns to <selected unit>" in the top line of the display.
+> 4. Fraction keys: if a fraction was just added to the typed number, another fraction key replaces it instead of adding (5, ⅜, ⅝ → 5⅝, not 6). After a fraction, ignore digit and decimal-point keys. BACK right after a fraction removes only the fraction.
+> 5. When a fractional result is rounded to the precision setting, prefix it with "≈" in the display and in the tape.
+> 6. Move the error message into the top line of the display (right side, text-sm, semibold, red) so it doesn't push the keypad down. Change the message to "Can't divide by zero. Press CLR to start over."
+> 7. Pressing Escape closes the Tape panel.
+> 8. After =, show the finished problem (e.g. `8'-5⅜ + 2'-2⅞ =`) faintly in the top line of the display.
+> 9. In the menu, rename the expandable "Settings" button to "Quick settings" so Settings isn't listed twice.
+> 10. Rename the Settings route from /jobs to /settings and redirect /jobs to /settings.

@@ -18,15 +18,21 @@ function filesUnder(dir: string): string[] {
  * the old saved copy.
  */
 function precacheEverything(): Plugin {
+  let outDir = "dist";
   return {
     name: "onesixteenth-precache",
     apply: "build",
+    configResolved(config) {
+      outDir = config.build.outDir;
+    },
     closeBundle() {
-      const dist = resolve(import.meta.dirname, "dist");
+      // dist/ for a normal build, docs/ for the GitHub Pages build.
+      const dist = resolve(import.meta.dirname, outDir);
       const swPath = join(dist, "sw.js");
       const files = filesUnder(dist)
         .map((f) => relative(dist, f).split("\\").join("/"))
-        .filter((f) => f !== "sw.js")
+        // Not part of the app: the worker itself, and two files only GitHub Pages reads.
+        .filter((f) => f !== "sw.js" && f !== "404.html" && f !== ".nojekyll")
         .sort();
       const fingerprint = createHash("sha256");
       for (const f of files) fingerprint.update(f).update(readFileSync(join(dist, f)));
