@@ -33,7 +33,8 @@ npm run preview    # open the built site locally
 - `src/assets/wood/`: the four wood boards the keys are cut from (1440 x 2752)
 - `design/wood/`: full-size masters of the boards (2160 x 4128)
 - `tools/wood/`: the Python scripts that draw the boards
-- `public/sw.js`: keeps a copy of the app on the device so it opens with no signal
+- `public/sw.js`: keeps a copy of the app on the device so it opens with no signal. The build
+  (`vite.config.ts`) lists every built file in it, so the whole app is saved on the first visit
 
 ## The keypad
 
