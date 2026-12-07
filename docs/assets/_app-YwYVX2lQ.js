@@ -1,1 +1,0 @@
-import{m as e}from"./button-vgWO5LKS.js";import{r as t,t as n}from"./index-CGIrDAD4.js";var r=e();function i(){return(0,r.jsx)(n,{children:(0,r.jsx)(t,{})})}export{i as component};
