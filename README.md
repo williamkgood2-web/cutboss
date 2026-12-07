@@ -186,6 +186,11 @@ filler width, for example).
   CONV says what it is showing and outlines that unit's tab; a second fraction key replaces
   the first; "≈" marks a result rounded to the chosen fraction; the finished problem stays
   in the top line after "="
+- On the IN tab the readout shows what you type while you type it (2026-12-07). It used to
+  show a running total that counted a half-typed fraction as whole inches: 3, FT, 3, IN, 3, /,
+  16 read 39", 42", 39", 42", then 39-3/16". It now reads 39", 39" 3, 39" 3/, 39" 3/16, the
+  way the FT-IN tab always has. The answers were never wrong and have not changed
+  (`formatInOperand` in `calc-engine.ts`)
 - One change from the December patch: metric volumes switch from cm³ to m³ at 0.1 m³, not
   0.001 m³. The old switch point rounded 1234 cm³ to 0.0012 m³.
 
