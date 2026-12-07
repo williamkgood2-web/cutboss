@@ -98,6 +98,11 @@ export interface SequencedStick {
   offcutId?: string;
   stockLengthTicks: number;
   stockLabel: string;
+  /**
+   * A factory stick: true = already on the truck, false = one to buy.
+   * Missing on offcuts, and on plans saved before 2026-12-07.
+   */
+  fromTruck?: boolean;
   cuts: SequencedCut[];
   leftoverTicks: number;
   leftoverKeep: boolean;
@@ -168,6 +173,11 @@ export interface SequencedSheet {
   widthTicks: number;
   lengthTicks: number;
   stockLabel: string;
+  /**
+   * A factory sheet: true = already on the truck, false = one to buy.
+   * Missing on offcuts, and on plans saved before 2026-12-07.
+   */
+  fromTruck?: boolean;
   ripAlong: "length" | "width";
   ripNote?: string;
   strips: SequencedStrip[];

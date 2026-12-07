@@ -1,9 +1,11 @@
 import type { ReactNode } from "react";
 import { Check } from "lucide-react";
 import { EmptyPanel } from "@/components/empty-panel";
+import { StockOrigin } from "@/components/stock-origin";
 import { Button } from "@/components/ui/button";
 import { formatRect, formatSheetChip, formatTicksCompact } from "@/lib/cutboss/format.ts";
 import { formatCutProgress, sheetCutProgress } from "@/lib/cutboss/progress.ts";
+import { sheetTruckList } from "@/lib/cutboss/truck.ts";
 import type {
   Precision,
   SequencedSheet,
@@ -211,6 +213,8 @@ export function SheetPlan({
     }
   }
 
+  const fromTruck = sheetTruckList(result.sheets);
+
   const emptyPlan =
     !result.ok && result.sheets.length === 0 && result.unplaced.length === 0 && result.buy.length === 0;
 
@@ -249,6 +253,18 @@ export function SheetPlan({
       ) : null}
 
       <div className="rounded-lg bg-surface px-3 py-3 shadow-[var(--shadow-border)]">
+        {fromTruck.length > 0 ? (
+          <>
+            <h3 className="text-sm font-medium text-muted">From the truck</h3>
+            <ul className="mb-3 mt-1 flex flex-col gap-1">
+              {fromTruck.map((line) => (
+                <li key={`${line.widthTicks}x${line.lengthTicks}`} className="text-base tabular">
+                  {line.qty} × {formatSheetChip(line.widthTicks, line.lengthTicks)}
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : null}
         <h3 className="text-sm font-medium text-muted">Buy</h3>
         {result.buy.length === 0 ? (
           <p className="mt-1 text-base">
@@ -288,6 +304,7 @@ export function SheetPlan({
             <h4 className="text-sm font-medium text-muted">
               Sheet {sheet.index} · {formatSheetChip(sheet.widthTicks, sheet.lengthTicks)}
               {sheet.source === "offcut" ? " · Offcut" : ""}
+              <StockOrigin item={sheet} className="ml-2" />
             </h4>
             {sheet.ripNote ? <p className="text-sm text-muted">{sheet.ripNote}</p> : null}
             <SheetMap sheet={sheet} />
@@ -355,6 +372,7 @@ export function SheetPlan({
                 <h3 className="text-base font-semibold">
                   SHEET {sheet.index} — {thicknessLabel} {materialName.replace(thicknessLabel, "").trim()}{" "}
                   {sheet.stockLabel}
+                  <StockOrigin item={sheet} className="ml-2" />
                 </h3>
                 {crosscutFirst ? (
                   <p className="text-sm text-muted">

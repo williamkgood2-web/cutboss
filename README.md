@@ -95,11 +95,36 @@ Not connected yet:
 - **Payment.** The "$19.99 lifetime" button sets the unlock on the device and charges
   nothing. A checkout has to be connected before this is sold.
 
+### Truck first
+
+Sticks and Sheets use what is on the truck before they buy (2026-12-07). The counts you set
+under "On the truck" are real stock, not just a discount on the buy list.
+
+- **A new stick or sheet comes off the truck whenever one there fits the part.** One is bought
+  only when the truck has nothing left that fits. Vault leftovers still go first.
+- **Each stick and sheet in the plan says "on truck" or "buy".** The plan lists what to pull
+  under "From the truck", and the shared text carries the same lines.
+- **By room** still gives each room its own sticks. Before it buys, it uses the room left on a
+  truck stick an earlier room started, and says "rooms mixed on stick N".
+- **Sheets** picks, between ripping the long way and the short way, the one that buys fewer
+  sheets.
+- **With nothing on the truck, plans are the same as before.** That was checked by running
+  10,500 random jobs through the old and new planners.
+- **Truck counts do not go down after you cut.** Set them by hand, as before.
+- A plan saved before this date opens as it was, with no "on truck" or "buy" labels. Sequence
+  again to get them. Nothing in the saved data changed shape; the label is one optional field
+  (`fromTruck`), so the store version did not move.
+
+The code is `truckFree`, `pickTruckLength` and `preferTruck` in `src/lib/optimize/sticks.ts`,
+`pickStock` and `preferTruck` in `src/lib/optimize/sheets.ts`, and `src/lib/cutboss/truck.ts`
+for the labels.
+
 Worth checking on a real job:
 
-- **Sticks does not use what is on the truck first.** Stock counts only shorten the buy list.
-  With two 16-footers on the truck, "By room" still planned four new sticks. That is how the
-  September code behaved too.
+- **Truck first can cost an extra stick.** With two 8-footers on the truck it uses them, even
+  where one bought 16-footer would be tidier. In 6,000 random Sticks jobs with truck stock the
+  new planner bought less lumber than the old one in 56%, the same in 42%, and more in 2%
+  (never by more than one 8-footer).
 
 ## Cabinet run and filler
 
@@ -140,7 +165,6 @@ filler width, for example).
 
 - Connect a checkout to the unlock. Until then the "$19.99 lifetime" button unlocks with no
   charge.
-- Decide whether Sticks should use the stock on the truck before adding to the buy list.
 - Check the cabinet run and filler tool against a real install.
 - Photograph real boards for the keys (drop-in replacement, see The keypad).
 

@@ -1,5 +1,12 @@
 import { formatRect, formatSheetChip, formatStickStockLabel, formatTicks, type LengthFmt } from "./format.ts";
+import { sheetTruckList, stickTruckList, stockOriginLabel } from "./truck.ts";
 import type { Job, SheetMaterial, SheetSequenceResult, StickMaterial, StickSequenceResult } from "./types.ts";
+
+/** "  on truck" / "  buy" after a stick or sheet heading, or nothing. */
+function originSuffix(item: { source: "stock" | "offcut"; fromTruck?: boolean }): string {
+  const label = stockOriginLabel(item);
+  return label ? `  ${label}` : "";
+}
 
 function leftoverFlag(keep: boolean): string {
   return keep ? "KEEP" : "SCRAP";
@@ -18,6 +25,11 @@ export function stickProcedureText(
 ): string {
   const lines: string[] = [];
   lines.push(material.name);
+  const stickTruck = stickTruckList(result.sticks);
+  if (stickTruck.length) {
+    const have = stickTruck.map((b) => `${b.qty} × ${formatStickStockLabel(b.lengthTicks)}`).join(", ");
+    lines.push(`From truck ${have}`);
+  }
   if (result.buy.length) {
     const buy = result.buy.map((b) => `${b.qty} × ${formatStickStockLabel(b.lengthTicks)}`).join(", ");
     lines.push(`Buy ${buy}`);
@@ -25,7 +37,7 @@ export function stickProcedureText(
   lines.push(`Yield ${result.yieldPct}%`);
   for (const stick of result.sticks) {
     lines.push("");
-    lines.push(`STICK ${stick.index}  ${stick.stockLabel}`);
+    lines.push(`STICK ${stick.index}  ${stick.stockLabel}${originSuffix(stick)}`);
     stick.cuts.forEach((cut, i) => {
       const mark = cut.done ? "x" : " ";
       lines.push(`  ${i + 1}  [${mark}]  ${cut.label}  ${dim(cut.lengthTicks, fmt)}`);
@@ -50,6 +62,13 @@ export function sheetProcedureText(
 ): string {
   const lines: string[] = [];
   lines.push(`${material.thicknessLabel} ${material.name.replace(material.thicknessLabel, "").trim()}`.trim());
+  const sheetTruck = sheetTruckList(result.sheets);
+  if (sheetTruck.length) {
+    const have = sheetTruck
+      .map((b) => `${b.qty} × ${formatSheetChip(b.widthTicks, b.lengthTicks)}`)
+      .join(", ");
+    lines.push(`From truck ${have}`);
+  }
   if (result.buy.length) {
     const buy = result.buy
       .map((b) => `${b.qty} × ${formatSheetChip(b.widthTicks, b.lengthTicks)}`)
@@ -91,7 +110,7 @@ export function sheetProcedureText(
     const crosscutFirst = result.mode === "crosscut-first";
     for (const sheet of result.sheets) {
       lines.push("");
-      lines.push(`SHEET ${sheet.index} — ${material.thicknessLabel} ${material.name.replace(material.thicknessLabel, "").trim()}  ${sheet.stockLabel}`);
+      lines.push(`SHEET ${sheet.index} — ${material.thicknessLabel} ${material.name.replace(material.thicknessLabel, "").trim()}  ${sheet.stockLabel}${originSuffix(sheet)}`);
       if (crosscutFirst) {
         lines.push("  Crosscut blanks first, then rip");
       }
@@ -165,7 +184,7 @@ export function stickMapHtml(result: StickSequenceResult): string {
       const left = st.leftoverTicks
         ? `<span style="flex:${st.leftoverTicks};background:repeating-linear-gradient(135deg,#ddd 0 4px,#fff 4px 8px)"></span>`
         : "";
-      return `<p style="margin:12px 0 4px;font-weight:600">STICK ${st.index}  ${escapeHtml(st.stockLabel)}</p><div style="display:flex;height:28px;border:1px solid #ccc;overflow:hidden">${cuts}${left}</div>`;
+      return `<p style="margin:12px 0 4px;font-weight:600">STICK ${st.index}  ${escapeHtml(st.stockLabel + originSuffix(st))}</p><div style="display:flex;height:28px;border:1px solid #ccc;overflow:hidden">${cuts}${left}</div>`;
     })
     .join("");
 }
@@ -190,7 +209,7 @@ export function sheetMapHtml(result: SheetSequenceResult): string {
       const band = sh.leftoverBand
         ? `<div style="flex:${Math.max(sh.leftoverBand.widthTicks, 8)};min-height:10px;background:repeating-linear-gradient(135deg,#ddd 0 4px,#fff 4px 8px)"></div>`
         : "";
-      return `<p style="margin:12px 0 4px;font-weight:600">SHEET ${sh.index}  ${escapeHtml(sh.stockLabel)}</p><div style="display:flex;flex-direction:column;height:140px;border:1px solid #ccc;overflow:hidden">${strips}${band}</div>`;
+      return `<p style="margin:12px 0 4px;font-weight:600">SHEET ${sh.index}  ${escapeHtml(sh.stockLabel + originSuffix(sh))}</p><div style="display:flex;flex-direction:column;height:140px;border:1px solid #ccc;overflow:hidden">${strips}${band}</div>`;
     })
     .join("");
 }

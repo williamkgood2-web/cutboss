@@ -186,6 +186,14 @@ function normalizeSequencedCut(raw: Record<string, unknown>): SequencedCut {
   };
 }
 
+/**
+ * "On the truck" or "to buy", for a factory stick or sheet. Plans saved before
+ * 2026-12-07 do not have it, and it stays missing: nothing is guessed.
+ */
+function fromTruckField(source: "stock" | "offcut", value: unknown): { fromTruck?: boolean } {
+  return source === "stock" && typeof value === "boolean" ? { fromTruck: value } : {};
+}
+
 function normalizeSequencedStick(raw: Record<string, unknown>, index: number): SequencedStick {
   const source = raw.source === "offcut" ? "offcut" : "stock";
   const cuts = Array.isArray(raw.cuts)
@@ -198,6 +206,7 @@ function normalizeSequencedStick(raw: Record<string, unknown>, index: number): S
     offcutId: typeof raw.offcutId === "string" ? raw.offcutId : undefined,
     stockLengthTicks: Math.max(0, Math.round(num(raw.stockLengthTicks, 0))),
     stockLabel: str(raw.stockLabel, "stock"),
+    ...fromTruckField(source, raw.fromTruck),
     cuts,
     leftoverTicks: Math.max(0, Math.round(num(raw.leftoverTicks, 0))),
     leftoverKeep: Boolean(raw.leftoverKeep),
@@ -313,6 +322,7 @@ function normalizeSequencedSheet(raw: Record<string, unknown>, index: number): S
     widthTicks: Math.max(0, Math.round(num(raw.widthTicks, 0))),
     lengthTicks: Math.max(0, Math.round(num(raw.lengthTicks, 0))),
     stockLabel: str(raw.stockLabel, "sheet"),
+    ...fromTruckField(source, raw.fromTruck),
     ripAlong: raw.ripAlong === "width" ? "width" : "length",
     ripNote: typeof raw.ripNote === "string" ? raw.ripNote : undefined,
     strips,
