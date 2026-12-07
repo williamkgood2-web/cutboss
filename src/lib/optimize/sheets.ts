@@ -38,6 +38,11 @@ import { TICKS_PER_INCH } from "../cutboss/units.ts";
  *   Will Vertical; width = 48" short edge / Will Horizontal).
  *   part grain with-sheet / across / dont-care orients relative to that.
  * - Paired parts (pairKey) cluster onto the same sheet when they fit.
+ *
+ * Truck first (2026-12-07):
+ * - A new sheet comes off the truck whenever a sheet there takes the part.
+ *   One is bought only when the truck has nothing left that fits.
+ * - With nothing on the truck, plans are the same as before this rule.
  */
 export interface SheetPackOptions {
   vault: Offcut[];
@@ -83,7 +88,27 @@ interface SheetBin {
   usableStack: number;
   usableAlong: number;
   firstEdgeTrim: number;
+  /** A factory sheet that is already on the truck. False for one to buy, and for offcuts. */
+  truck: boolean;
   strips: Strip[];
+}
+
+/** Sheets on the truck: "width x length" → how many. */
+type Truck = Map<string, number>;
+
+function sizeKey(widthTicks: number, lengthTicks: number): string {
+  return `${widthTicks}x${lengthTicks}`;
+}
+
+function truckFrom(stocks: SheetStock[]): Truck {
+  const truck: Truck = new Map();
+  for (const s of stocks) {
+    const qty = Math.max(0, Math.round(s.qty) || 0);
+    if (s.widthTicks <= 0 || s.lengthTicks <= 0 || qty === 0) continue;
+    const k = sizeKey(s.widthTicks, s.lengthTicks);
+    truck.set(k, (truck.get(k) ?? 0) + qty);
+  }
+  return truck;
 }
 
 /**
@@ -223,6 +248,7 @@ function makeStockBin(
   ripAlong: RipAlong,
   trim: number,
   trimAll: boolean,
+  truck: boolean,
 ): SheetBin {
   const u = usableDims(stockW, stockL, ripAlong, trim, trimAll, false);
   return {
@@ -234,6 +260,7 @@ function makeStockBin(
     usableStack: u.stack,
     usableAlong: u.along,
     firstEdgeTrim: u.firstTrim,
+    truck,
     strips: [],
   };
 }
@@ -257,6 +284,7 @@ function makeOffcutBin(off: Offcut, ripAlong: RipAlong): SheetBin | null {
     usableStack: u.stack,
     usableAlong: u.along,
     firstEdgeTrim: 0,
+    truck: false,
     strips: [],
   };
 }
@@ -271,22 +299,33 @@ function pieceFitsUsable(
   return orients(piece, ripAlong, grainAlong).some((o) => o.stripW <= stack && o.along <= along);
 }
 
+/**
+ * The size for a new sheet: the first size in the rack that takes the part and
+ * is still on the truck, else the first that takes the part (one to buy).
+ * `free` is what is left on the truck; a truck sheet picked here comes off it.
+ */
 function pickStock(
   piece: Piece,
   stocks: SheetStock[],
+  free: Truck,
   ripAlong: RipAlong,
   grainAlong: SheetGrainAlong,
   trim: number,
   trimAll: boolean,
-): { widthTicks: number; lengthTicks: number } | null {
-  for (const s of stocks) {
-    if (s.widthTicks <= 0 || s.lengthTicks <= 0) continue;
+): { widthTicks: number; lengthTicks: number; truck: boolean } | null {
+  const fits = stocks.filter((s) => {
+    if (s.widthTicks <= 0 || s.lengthTicks <= 0) return false;
     const u = usableDims(s.widthTicks, s.lengthTicks, ripAlong, trim, trimAll, false);
-    if (pieceFitsUsable(piece, u.stack, u.along, ripAlong, grainAlong)) {
-      return { widthTicks: s.widthTicks, lengthTicks: s.lengthTicks };
-    }
+    return pieceFitsUsable(piece, u.stack, u.along, ripAlong, grainAlong);
+  });
+  const onTruck = fits.find((s) => (free.get(sizeKey(s.widthTicks, s.lengthTicks)) ?? 0) > 0);
+  if (onTruck) {
+    const k = sizeKey(onTruck.widthTicks, onTruck.lengthTicks);
+    free.set(k, (free.get(k) ?? 0) - 1);
+    return { widthTicks: onTruck.widthTicks, lengthTicks: onTruck.lengthTicks, truck: true };
   }
-  return null;
+  const first = fits[0];
+  return first ? { widthTicks: first.widthTicks, lengthTicks: first.lengthTicks, truck: false } : null;
 }
 
 function matchingStrips(bin: SheetBin, stripW: number): Strip[] {
@@ -355,10 +394,12 @@ function tryEmptySheet(
   grainAlong: SheetGrainAlong,
   nextStripId: () => string,
 ): boolean {
+  // A sheet to buy is emptied before one that is already on the truck.
   const srcs = occupied(bins)
     .filter((b) => b.source === "stock")
     .sort(
       (a, b) =>
+        Number(a.truck) - Number(b.truck) ||
         a.strips.reduce((n, s) => n + s.pieces.length, 0) -
           b.strips.reduce((n, s) => n + s.pieces.length, 0) || a.id.localeCompare(b.id),
     );
@@ -468,10 +509,32 @@ function clusterPairs(
   }
 }
 
+/**
+ * If tidying up emptied a truck sheet, a sheet of the same size that was going
+ * to be bought takes its place.
+ */
+function preferTruck(bins: SheetBin[], truck: Truck): void {
+  const free: Truck = new Map(truck);
+  const stock = occupied(bins).filter((b) => b.source === "stock");
+  for (const b of stock) {
+    if (!b.truck) continue;
+    const k = sizeKey(b.stockW, b.stockL);
+    free.set(k, (free.get(k) ?? 0) - 1);
+  }
+  for (const b of stock) {
+    if (b.truck) continue;
+    const k = sizeKey(b.stockW, b.stockL);
+    if ((free.get(k) ?? 0) <= 0) continue;
+    free.set(k, (free.get(k) ?? 0) - 1);
+    b.truck = true;
+  }
+}
+
 function packRun(
   pieces: Piece[],
   offcuts: Offcut[],
   stocks: SheetStock[],
+  truck: Truck,
   mode: SheetsSequence,
   ripAlong: RipAlong,
   grainAlong: SheetGrainAlong,
@@ -482,6 +545,7 @@ function packRun(
 ): { bins: SheetBin[]; unplaced: Piece[] } {
   const sorted = sortPieces(pieces, ripAlong, grainAlong);
   const bins: SheetBin[] = [];
+  const free: Truck = new Map(truck);
   let stripSeq = 0;
   let sheetSeq = 0;
   const nextStripId = () => `rip-${++stripSeq}`;
@@ -511,7 +575,7 @@ function packRun(
     const flagged: Piece[] = [];
     while (remaining.length) {
       const first = remaining[0]!;
-      const size = pickStock(first, stocks, ripAlong, grainAlong, trim, trimAll);
+      const size = pickStock(first, stocks, free, ripAlong, grainAlong, trim, trimAll);
       if (!size) {
         flagged.push(first);
         remaining = remaining.slice(1);
@@ -524,6 +588,7 @@ function packRun(
         ripAlong,
         trim,
         trimAll,
+        size.truck,
       );
       const after = fillSheet(remaining, bin, ripAlong, grainAlong, kerf, nextStripId);
       if (bin.strips.length === 0) {
@@ -546,7 +611,7 @@ function packRun(
         }
       }
       if (placed) continue;
-      const size = pickStock(piece, stocks, ripAlong, grainAlong, trim, trimAll);
+      const size = pickStock(piece, stocks, free, ripAlong, grainAlong, trim, trimAll);
       if (!size) {
         flagged.push(piece);
         continue;
@@ -558,6 +623,7 @@ function packRun(
         ripAlong,
         trim,
         trimAll,
+        size.truck,
       );
       if (!placeOnBin(bin, piece, ripAlong, grainAlong, kerf, nextStripId)) {
         flagged.push(piece);
@@ -570,6 +636,7 @@ function packRun(
 
   improve(bins, kerf, ripAlong, grainAlong, nextStripId, deadline);
   clusterPairs(bins, kerf, ripAlong, grainAlong, nextStripId);
+  preferTruck(bins, truck);
   return { bins: occupied(bins), unplaced: remaining };
 }
 
@@ -637,6 +704,7 @@ function layoutBins(
       widthTicks: bin.stockW,
       lengthTicks: bin.stockL,
       stockLabel: formatSheetChip(bin.stockW, bin.stockL).replace("×", " x "),
+      ...(bin.source === "stock" ? { fromTruck: bin.truck } : {}),
       ripAlong: bin.ripAlong,
       ripNote,
       strips,
@@ -645,24 +713,17 @@ function layoutBins(
   });
 }
 
-function buyList(sheets: SequencedSheet[], onTruck: SheetStock[]): SheetBuyLine[] {
-  const needed = new Map<string, { w: number; l: number; n: number }>();
+/** The sheets in the plan that are not already on the truck. */
+function buyList(sheets: SequencedSheet[]): SheetBuyLine[] {
+  const needed = new Map<string, SheetBuyLine>();
   for (const s of sheets) {
-    if (s.source !== "stock") continue;
-    const k = `${s.widthTicks}x${s.lengthTicks}`;
-    const cur = needed.get(k) ?? { w: s.widthTicks, l: s.lengthTicks, n: 0 };
-    cur.n += 1;
+    if (s.source !== "stock" || s.fromTruck) continue;
+    const k = sizeKey(s.widthTicks, s.lengthTicks);
+    const cur = needed.get(k) ?? { widthTicks: s.widthTicks, lengthTicks: s.lengthTicks, qty: 0 };
+    cur.qty += 1;
     needed.set(k, cur);
   }
-  const have = new Map(onTruck.map((s) => [`${s.widthTicks}x${s.lengthTicks}`, s.qty]));
-  const lines: SheetBuyLine[] = [];
-  const keys = [...needed.keys()].sort();
-  for (const k of keys) {
-    const row = needed.get(k)!;
-    const qty = Math.max(0, row.n - (have.get(k) ?? 0));
-    if (qty > 0) lines.push({ widthTicks: row.w, lengthTicks: row.l, qty });
-  }
-  return lines;
+  return [...needed.keys()].sort().map((k) => needed.get(k)!);
 }
 
 function unplacedMessage(
@@ -696,8 +757,15 @@ function unplacedMessage(
   return `${piece.label} ${size} will not come off a ${largestName}. Add a ${suggest}.`;
 }
 
-function scorePack(bins: SheetBin[], unplaced: Piece[]): number {
-  return unplaced.length * 1_000_000 + occupied(bins).length;
+/**
+ * Lower is better: every part placed, then fewest sheets. With sheets on the
+ * truck, fewest sheets to buy comes before fewest sheets.
+ */
+function scorePack(bins: SheetBin[], unplaced: Piece[], truck: Truck): number {
+  const used = occupied(bins);
+  const toBuy =
+    truck.size > 0 ? used.filter((b) => b.source === "stock" && !b.truck).length : 0;
+  return unplaced.length * 1_000_000 + toBuy * 1_000 + used.length;
 }
 
 export function sequenceSheets(
@@ -746,12 +814,14 @@ export function sequenceSheets(
       (o.lengthTicks ?? 0) > 0,
   );
   const deadline = Date.now() + 180;
+  const truck = truckFrom(material.stockSheets);
 
   const run = (ripAlong: RipAlong, packMode: SheetsSequence) =>
     packRun(
       piecesAll,
       offcuts,
       stocks,
+      truck,
       packMode,
       ripAlong,
       grainAlong,
@@ -764,7 +834,8 @@ export function sequenceSheets(
   const lengthPack = run("length", mode);
   const widthPack = run("width", mode);
   const primary =
-    scorePack(widthPack.bins, widthPack.unplaced) < scorePack(lengthPack.bins, lengthPack.unplaced)
+    scorePack(widthPack.bins, widthPack.unplaced, truck) <
+    scorePack(lengthPack.bins, lengthPack.unplaced, truck)
       ? { ...widthPack, ripAlong: "width" as const }
       : { ...lengthPack, ripAlong: "length" as const };
 
@@ -830,7 +901,7 @@ export function sequenceSheets(
     mode,
     sheets,
     unplaced: unplacedRows,
-    buy: buyList(sheets, material.stockSheets),
+    buy: buyList(sheets),
     yieldPct,
     usedOffcutIds,
     altSheetCount,

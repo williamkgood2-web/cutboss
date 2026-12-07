@@ -1,5 +1,6 @@
 import { Check } from "lucide-react";
 import { EmptyPanel } from "@/components/empty-panel";
+import { StockOrigin } from "@/components/stock-origin";
 import { Button } from "@/components/ui/button";
 import {
   formatStickStockLabel,
@@ -7,6 +8,7 @@ import {
   formatTicksCompact,
 } from "@/lib/cutboss/format.ts";
 import { formatCutProgress, stickCutProgress } from "@/lib/cutboss/progress.ts";
+import { stickTruckList } from "@/lib/cutboss/truck.ts";
 import type {
   Precision,
   SequencedStick,
@@ -80,6 +82,7 @@ export function StickPlan({
 }) {
   const fmt = { precision, unit };
   const progress = stickCutProgress(result);
+  const fromTruck = stickTruckList(result.sticks);
 
   const emptyPlan =
     !result.ok && result.sticks.length === 0 && result.unplaced.length === 0 && result.buy.length === 0;
@@ -118,6 +121,18 @@ export function StickPlan({
       ) : null}
 
       <div className="rounded-lg bg-surface px-3 py-3 shadow-[var(--shadow-border)]">
+        {fromTruck.length > 0 ? (
+          <>
+            <h3 className="text-sm font-medium text-muted">From the truck</h3>
+            <ul className="mb-3 mt-1 flex flex-col gap-1">
+              {fromTruck.map((line) => (
+                <li key={line.lengthTicks} className="text-base tabular">
+                  {line.qty} × {formatStickStockLabel(line.lengthTicks)}
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : null}
         <h3 className="text-sm font-medium text-muted">Buy</h3>
         {result.buy.length === 0 ? (
           <p className="mt-1 text-base">
@@ -157,6 +172,7 @@ export function StickPlan({
                 Stick {stick.index}
                 {" · "}
                 {stick.stockLabel}
+                <StockOrigin item={stick} className="ml-2" />
               </h3>
               <p className="text-sm text-muted tabular">
                 {formatTicks(stick.stockLengthTicks, fmt)}

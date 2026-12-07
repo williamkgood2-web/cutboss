@@ -297,3 +297,154 @@ test("regression: pasted 81.5 / 32.25 survive sequenceSticks cut lengthTicks", (
   assert.ok(cutInches.includes(81.5));
   assert.ok(cutInches.includes(32.25));
 });
+
+/* ---------- truck first ---------- */
+
+const FT = (ft: number) => ticksFromInches(ft * 12);
+
+/** Two doors: a pair of 81 1/2" legs and a 32 1/4" head each. */
+function twoDoors() {
+  return [
+    part({ id: "dr1-leg", label: "DR1 leg", lengthIn: 81.5, qty: 2, group: "DR1" }),
+    part({ id: "dr1-head", label: "DR1 head", lengthIn: 32.25, group: "DR1" }),
+    part({ id: "dr2-leg", label: "DR2 leg", lengthIn: 81.5, qty: 2, group: "DR2" }),
+    part({ id: "dr2-head", label: "DR2 head", lengthIn: 32.25, group: "DR2" }),
+  ];
+}
+
+function rack(qty: Partial<Record<8 | 10 | 12 | 16, number>>) {
+  return ([8, 10, 12, 16] as const).map((ft) => ({ inches: ft * 12, qty: qty[ft] ?? 0 }));
+}
+
+function boughtCount(out: ReturnType<typeof sequenceSticks>): number {
+  return out.buy.reduce((n, line) => n + line.qty, 0);
+}
+
+test("truck first: two 16-footers on the truck are cut before anything is bought (By room)", () => {
+  const { job, settings } = jobWith(twoDoors(), { mode: "by-room", stock: rack({ 16: 2 }) });
+  const out = sequenceSticks(job, settings);
+  assert.equal(out.ok, true);
+  const truck = out.sticks.filter((s) => s.fromTruck === true);
+  assert.equal(truck.length, 2, "both 16-footers are in the plan");
+  assert.ok(truck.every((s) => s.stockLengthTicks === FT(16)));
+  // Before this rule the same job planned two 8' and two 10' and bought all four.
+  assert.deepEqual(out.buy, [{ lengthTicks: FT(8), qty: 1 }]);
+  assert.equal(out.sticks.flatMap((s) => s.cuts).length, 6, "every part is still cut");
+});
+
+test("truck first: By room uses the room left on a started truck stick before buying", () => {
+  const { job, settings } = jobWith(twoDoors(), { mode: "by-room", stock: rack({ 16: 2 }) });
+  const out = sequenceSticks(job, settings);
+  const shared = out.sticks.find((s) => s.mixedRooms);
+  assert.ok(shared, "one stick carries both rooms");
+  assert.equal(shared!.fromTruck, true, "and it is a truck stick, not a bought one");
+  assert.match(out.reason ?? "", /rooms mixed on stick/);
+});
+
+test("truck first: rooms keep their own sticks while the truck has enough", () => {
+  const { job, settings } = jobWith(twoDoors(), { mode: "by-room", stock: rack({ 16: 4 }) });
+  const out = sequenceSticks(job, settings);
+  assert.equal(out.ok, true);
+  assert.equal(out.buy.length, 0);
+  assert.ok(out.sticks.every((s) => s.fromTruck === true));
+  assert.ok(out.sticks.every((s) => !s.mixedRooms), "no need to mix rooms");
+});
+
+test("truck first: holds in every mode", () => {
+  for (const mode of ["by-room", "min-stock", "min-handling"] as const) {
+    const { job, settings } = jobWith(twoDoors(), { mode, stock: rack({ 16: 2 }) });
+    const out = sequenceSticks(job, settings);
+    assert.equal(out.ok, true, mode);
+    assert.equal(out.sticks.filter((s) => s.fromTruck === true).length, 2, mode);
+    assert.equal(boughtCount(out), 1, mode);
+  }
+});
+
+test("truck first: never plans more truck sticks than are on the truck", () => {
+  const { job, settings } = jobWith([part({ label: "rail", lengthIn: 90, qty: 3 })], {
+    mode: "min-stock",
+    stock: rack({ 8: 1 }),
+  });
+  const out = sequenceSticks(job, settings);
+  assert.equal(out.ok, true);
+  assert.equal(out.sticks.filter((s) => s.fromTruck === true).length, 1);
+  // The other two rails go on one bought 16' (Min stock merges two 8' onto it).
+  assert.deepEqual(out.buy, [{ lengthTicks: FT(16), qty: 1 }]);
+  assert.equal(out.sticks.flatMap((s) => s.cuts).length, 3);
+});
+
+test("truck first: a stick is bought only for a part no truck stick is long enough for", () => {
+  const { job, settings } = jobWith(
+    [
+      part({ label: "long rail", lengthIn: 100 }),
+      part({ label: "stile", lengthIn: 40, qty: 2 }),
+    ],
+    { mode: "min-stock", stock: rack({ 8: 3 }) },
+  );
+  const out = sequenceSticks(job, settings);
+  assert.equal(out.ok, true);
+  assert.deepEqual(out.buy, [{ lengthTicks: FT(10), qty: 1 }]);
+  const bought = out.sticks.filter((s) => s.fromTruck === false);
+  assert.deepEqual(bought.flatMap((s) => s.cuts.map((c) => c.label)), ["long rail"]);
+});
+
+test("truck first: the buy list is exactly the sticks marked to buy", () => {
+  const { job, settings } = jobWith(
+    [part({ label: "A", lengthIn: 80, qty: 5 }), part({ label: "B", lengthIn: 110, qty: 2 })],
+    { mode: "min-stock", stock: rack({ 8: 2, 12: 1 }) },
+  );
+  const out = sequenceSticks(job, settings);
+  const marked = new Map<number, number>();
+  for (const s of out.sticks) {
+    if (s.source === "stock" && !s.fromTruck) {
+      marked.set(s.stockLengthTicks, (marked.get(s.stockLengthTicks) ?? 0) + 1);
+    }
+  }
+  assert.deepEqual(
+    out.buy,
+    [...marked.keys()].sort((a, b) => b - a).map((len) => ({ lengthTicks: len, qty: marked.get(len)! })),
+  );
+});
+
+test("truck first: vault leftovers still go before truck sticks", () => {
+  const off: Offcut = {
+    id: "off-1",
+    type: "stick",
+    materialName: "casing",
+    lengthTicks: ticksFromInches(47),
+    sourceJobId: "job",
+    sourceJobName: "Job",
+    date: 1,
+    keep: true,
+    note: "",
+  };
+  const { job, settings } = jobWith([part({ label: "head", lengthIn: 32.25 })], {
+    mode: "min-stock",
+    stock: rack({ 8: 2 }),
+    selectedOffcutIds: ["off-1"],
+  });
+  const out = sequenceSticks(job, settings, { vault: [off] });
+  assert.equal(out.sticks.length, 1);
+  assert.equal(out.sticks[0]!.source, "offcut");
+  assert.equal(out.sticks[0]!.fromTruck, undefined, "a leftover is neither truck nor buy");
+});
+
+test("nothing on the truck: every factory stick is one to buy", () => {
+  const { job, settings } = jobWith(twoDoors(), { mode: "by-room" });
+  const out = sequenceSticks(job, settings);
+  assert.ok(out.sticks.length > 0);
+  assert.ok(out.sticks.every((s) => s.fromTruck === false));
+  assert.equal(boughtCount(out), out.sticks.length);
+  // The plan itself is the one from before the truck-first rule.
+  assert.deepEqual(
+    out.sticks.map((s) => s.stockLengthTicks),
+    [FT(8), FT(10), FT(8), FT(10)],
+  );
+});
+
+test("By room: every stick in the plan has its own id", () => {
+  const { job, settings } = jobWith(twoDoors(), { mode: "by-room" });
+  const out = sequenceSticks(job, settings);
+  const ids = out.sticks.map((s) => s.id);
+  assert.equal(new Set(ids).size, ids.length);
+});

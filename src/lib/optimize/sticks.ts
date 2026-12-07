@@ -25,6 +25,13 @@ import { inchesFromTicks, TICKS_PER_INCH } from "../cutboss/units.ts";
  * - Within a stick, cut longest-first (layoutBins) to keep short leftovers usable.
  * - Paired pieces (pairKey) prefer the same stick (clusterPairs + firstFit bias)
  *   so matched jambs/legs stay together on the saw.
+ *
+ * Truck first (2026-12-07):
+ * - A new stick comes off the truck whenever a stick there is long enough.
+ *   One is bought only when the truck has nothing left that fits.
+ * - By room still gives each room its own sticks, but before buying it uses
+ *   the room left on a truck stick an earlier room already started.
+ * - With nothing on the truck, plans are the same as before this rule.
  */
 export interface StickPackOptions {
   vault: Offcut[];
@@ -45,7 +52,22 @@ interface Bin {
   offcutId?: string;
   stockLengthTicks: number;
   usableTicks: number;
+  /** A factory stick that is already on the truck. False for one to buy, and for offcuts. */
+  truck: boolean;
   pieces: Piece[];
+}
+
+/** Sticks on the truck: length → how many. */
+type Truck = Map<number, number>;
+
+function truckFrom(stocks: StickStock[]): Truck {
+  const truck: Truck = new Map();
+  for (const s of stocks) {
+    const qty = Math.max(0, Math.round(s.qty) || 0);
+    if (s.lengthTicks <= 0 || qty === 0) continue;
+    truck.set(s.lengthTicks, (truck.get(s.lengthTicks) ?? 0) + qty);
+  }
+  return truck;
 }
 
 function usedTicks(bin: Bin, kerf: number): number {
@@ -132,16 +154,42 @@ function pickStockLength(
   return null;
 }
 
+/** What is still on the truck once the sticks already in the plan are taken off it. */
+function truckFree(bins: Bin[], truck: Truck): Truck {
+  const free: Truck = new Map(truck);
+  for (const b of bins) {
+    if (!b.truck || b.pieces.length === 0) continue;
+    free.set(b.stockLengthTicks, (free.get(b.stockLengthTicks) ?? 0) - 1);
+  }
+  return free;
+}
+
+function pickTruckLength(
+  needTicks: number,
+  free: Truck,
+  policy: "shortest" | "longest",
+  endTrimTicks: number,
+): number | null {
+  const fit = [...free.entries()]
+    .filter(([len, n]) => n > 0 && usableForStock(len, endTrimTicks) >= needTicks)
+    .map(([len]) => len)
+    .sort((a, b) => a - b);
+  if (!fit.length) return null;
+  return policy === "shortest" ? fit[0]! : fit[fit.length - 1]!;
+}
+
 function makeStockBin(
   id: string,
   lengthTicks: number,
   endTrimTicks: number,
+  truck: boolean,
 ): Bin {
   return {
     id,
     source: "stock",
     stockLengthTicks: lengthTicks,
     usableTicks: usableForStock(lengthTicks, endTrimTicks),
+    truck,
     pieces: [],
   };
 }
@@ -155,6 +203,7 @@ function makeOffcutBin(off: Offcut): Bin | null {
     offcutId: off.id,
     stockLengthTicks: len,
     usableTicks: len,
+    truck: false,
     pieces: [],
   };
 }
@@ -163,6 +212,8 @@ function firstFit(
   pieces: Piece[],
   bins: Bin[],
   stocks: StickStock[],
+  truck: Truck,
+  spill: Bin[],
   kerf: number,
   endTrimTicks: number,
   policy: "shortest" | "longest",
@@ -186,12 +237,28 @@ function firstFit(
       }
     }
     if (placed) continue;
-    const size = pickStockLength(piece.lengthTicks, stocks, policy, endTrimTicks);
+    // A new stick: off the truck if one there is long enough.
+    const onTruck = pickTruckLength(
+      piece.lengthTicks,
+      truckFree([...spill, ...bins], truck),
+      policy,
+      endTrimTicks,
+    );
+    if (onTruck == null) {
+      // Nothing left on the truck for this piece. Before buying, use the room
+      // left on a truck stick an earlier room already started.
+      const started = spill.find((b) => b.truck && canFit(b, piece, kerf));
+      if (started) {
+        started.pieces.push(piece);
+        continue;
+      }
+    }
+    const size = onTruck ?? pickStockLength(piece.lengthTicks, stocks, policy, endTrimTicks);
     if (size == null || usableForStock(size, endTrimTicks) < piece.lengthTicks) {
       unplaced.push(piece);
       continue;
     }
-    const bin = makeStockBin(nextId(), size, endTrimTicks);
+    const bin = makeStockBin(nextId(), size, endTrimTicks, onTruck != null);
     bin.pieces.push(piece);
     bins.push(bin);
   }
@@ -225,8 +292,10 @@ function tryMoveLastFromPoor(bins: Bin[], kerf: number): boolean {
 }
 
 function tryEmptyOne(bins: Bin[], kerf: number): boolean {
+  // A stick to buy is emptied before one that is already on the truck.
   const srcs = occupied(bins).sort(
     (a, b) =>
+      Number(a.truck) - Number(b.truck) ||
       a.pieces.length - b.pieces.length ||
       remaining(b, kerf) - remaining(a, kerf) ||
       a.id.localeCompare(b.id),
@@ -281,7 +350,9 @@ function trySwaps(bins: Bin[], kerf: number, deadline: number): boolean {
 
 function tryMergeStock(
   bins: Bin[],
+  spill: Bin[],
   stocks: StickStock[],
+  truck: Truck,
   kerf: number,
   endTrimTicks: number,
   policy: "shortest" | "longest",
@@ -298,11 +369,21 @@ function tryMergeStock(
       const pieces = [...a.pieces, ...b.pieces];
       const need =
         pieces.reduce((s, p) => s + p.lengthTicks, 0) + Math.max(0, pieces.length - 1) * kerf;
-      const size = pickStockLength(need, stocks, policy, endTrimTicks);
+      // The two sticks go back on the truck, then the merged one comes off it
+      // if a stick there is long enough. Two truck sticks are never traded
+      // for one to buy.
+      const free = truckFree([...spill, ...bins], truck);
+      for (const src of [a, b]) {
+        if (src.truck) free.set(src.stockLengthTicks, (free.get(src.stockLengthTicks) ?? 0) + 1);
+      }
+      const onTruck = pickTruckLength(need, free, policy, endTrimTicks);
+      if (onTruck == null && (a.truck || b.truck)) continue;
+      const size = onTruck ?? pickStockLength(need, stocks, policy, endTrimTicks);
       if (size == null) continue;
       a.pieces = pieces;
       a.offcutId = undefined;
       a.source = "stock";
+      a.truck = onTruck != null;
       a.stockLengthTicks = size;
       a.usableTicks = usableForStock(size, endTrimTicks);
       b.pieces = [];
@@ -314,7 +395,9 @@ function tryMergeStock(
 
 function improve(
   bins: Bin[],
+  spill: Bin[],
   stocks: StickStock[],
+  truck: Truck,
   kerf: number,
   endTrimTicks: number,
   deadline: number,
@@ -324,7 +407,7 @@ function improve(
   while (guard < 60 && Date.now() < deadline) {
     guard += 1;
     if (tryMoveLastFromPoor(bins, kerf)) continue;
-    if (tryMergeStock(bins, stocks, kerf, endTrimTicks, policy)) continue;
+    if (tryMergeStock(bins, spill, stocks, truck, kerf, endTrimTicks, policy)) continue;
     if (tryEmptyOne(bins, kerf)) continue;
     if (trySwaps(bins, kerf, deadline)) continue;
     break;
@@ -362,14 +445,46 @@ function clusterPairs(bins: Bin[], kerf: number): void {
   }
 }
 
+/**
+ * If tidying up emptied a truck stick, a stick that was going to be bought
+ * takes its place: the same length if there is one, else the shortest that holds it.
+ */
+function preferTruck(
+  bins: Bin[],
+  spill: Bin[],
+  truck: Truck,
+  kerf: number,
+  endTrimTicks: number,
+): void {
+  for (const bin of occupied(bins)) {
+    if (bin.source !== "stock" || bin.truck) continue;
+    const free = truckFree([...spill, ...bins], truck);
+    const len =
+      (free.get(bin.stockLengthTicks) ?? 0) > 0
+        ? bin.stockLengthTicks
+        : pickTruckLength(usedTicks(bin, kerf), free, "shortest", endTrimTicks);
+    if (len == null) continue;
+    bin.truck = true;
+    bin.stockLengthTicks = len;
+    bin.usableTicks = usableForStock(len, endTrimTicks);
+  }
+}
+
+/**
+ * `spill` is the sticks earlier rooms already started (By room only). They
+ * count against the truck, and their spare room is used before buying.
+ */
 function packRun(
   pieces: Piece[],
   offcuts: Offcut[],
   stocks: StickStock[],
+  truck: Truck,
+  spill: Bin[],
   kerf: number,
   endTrimTicks: number,
   policy: "shortest" | "longest",
   deadline: number,
+  nextId: () => string,
 ): { bins: Bin[]; unplaced: Piece[] } {
   const bins: Bin[] = [];
   const offs = offcuts.slice().sort((a, b) => {
@@ -382,19 +497,20 @@ function packRun(
     const bin = makeOffcutBin(off);
     if (bin) bins.push(bin);
   }
-  let seq = 0;
-  const nextId = () => `stk-${++seq}`;
   const { bins: packed, unplaced } = firstFit(
     pieces,
     bins,
     stocks,
+    truck,
+    spill,
     kerf,
     endTrimTicks,
     policy,
     nextId,
   );
-  improve(packed, stocks, kerf, endTrimTicks, deadline, policy);
+  improve(packed, spill, stocks, truck, kerf, endTrimTicks, deadline, policy);
   clusterPairs(packed, kerf);
+  preferTruck(packed, spill, truck, kerf, endTrimTicks);
   return { bins: packed.filter((b) => b.pieces.length > 0), unplaced };
 }
 
@@ -487,6 +603,7 @@ function layoutBins(
       offcutId: bin.offcutId,
       stockLengthTicks: bin.stockLengthTicks,
       stockLabel,
+      ...(bin.source === "stock" ? { fromTruck: bin.truck } : {}),
       cuts,
       leftoverTicks: leftover,
       leftoverKeep: keep,
@@ -496,20 +613,16 @@ function layoutBins(
   });
 }
 
-function buyList(sticks: SequencedStick[], onTruck: StickStock[]): StickBuyLine[] {
+/** The sticks in the plan that are not already on the truck. */
+function buyList(sticks: SequencedStick[]): StickBuyLine[] {
   const needed = new Map<number, number>();
   for (const s of sticks) {
-    if (s.source !== "stock") continue;
+    if (s.source !== "stock" || s.fromTruck) continue;
     needed.set(s.stockLengthTicks, (needed.get(s.stockLengthTicks) ?? 0) + 1);
   }
-  const have = new Map(onTruck.map((s) => [s.lengthTicks, s.qty]));
-  const lines: StickBuyLine[] = [];
-  const lengths = [...needed.keys()].sort((a, b) => b - a);
-  for (const len of lengths) {
-    const qty = Math.max(0, (needed.get(len) ?? 0) - (have.get(len) ?? 0));
-    if (qty > 0) lines.push({ lengthTicks: len, qty });
-  }
-  return lines;
+  return [...needed.keys()]
+    .sort((a, b) => b - a)
+    .map((len) => ({ lengthTicks: len, qty: needed.get(len)! }));
 }
 
 function unplacedMessage(
@@ -591,14 +704,23 @@ export function sequenceSticks(
   const longestFirst = sortLongestFirst(piecesAll);
   const policy: "shortest" | "longest" = mode === "min-handling" ? "longest" : "shortest";
 
+  const truck = truckFrom(material.stockLengths);
+  const counter = (prefix = "") => {
+    let seq = 0;
+    return () => `${prefix}stk-${++seq}`;
+  };
+
   const primary = packRun(
     longestFirst,
     offcuts,
     stocks,
+    truck,
+    [],
     kerf,
     endTrim,
     policy,
     deadline,
+    counter(),
   );
 
   let bins = primary.bins;
@@ -615,17 +737,23 @@ export function sequenceSticks(
     const gBins: Bin[] = [];
     const gUnplaced: Piece[] = [];
     let leftoverOffcuts = offcuts.slice();
+    let room = 0;
     for (const g of [...groupOrder, ""]) {
       const gp = byGroup.get(g);
       if (!gp?.length) continue;
+      room += 1;
       const run = packRun(
         sortLongestFirst(gp),
         leftoverOffcuts,
         stocks,
+        truck,
+        gBins,
         kerf,
         endTrim,
         "shortest",
         deadline,
+        // Each room numbers its own sticks, so the room goes in the id to keep ids unique.
+        counter(`r${room}-`),
       );
       gBins.push(...run.bins);
       gUnplaced.push(...run.unplaced);
@@ -683,7 +811,7 @@ export function sequenceSticks(
     mode,
     sticks,
     unplaced: unplacedRows,
-    buy: buyList(sticks, material.stockLengths),
+    buy: buyList(sticks),
     yieldPct,
     leftoverTicks,
     usedOffcutIds,

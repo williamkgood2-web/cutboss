@@ -355,3 +355,111 @@ test("a part typed in 32nds comes out of the plan at that size, at any precision
     assert.deepEqual(sizes, [ticksFromInches(20 + 13 / 32), ticksFromInches(30 + 5 / 32)]);
   }
 });
+
+/* ---------- truck first ---------- */
+
+const SIZE = { fourEight: [48, 96], fiveFive: [60, 60], fourTen: [48, 120] } as const;
+
+function sheetRack(qty: { fourEight?: number; fiveFive?: number; fourTen?: number }) {
+  return (["fourEight", "fiveFive", "fourTen"] as const).map((k) => ({
+    w: SIZE[k][0],
+    l: SIZE[k][1],
+    qty: qty[k] ?? 0,
+  }));
+}
+
+function isSize(s: { widthTicks: number; lengthTicks: number }, k: keyof typeof SIZE): boolean {
+  return s.widthTicks === ticksFromInches(SIZE[k][0]) && s.lengthTicks === ticksFromInches(SIZE[k][1]);
+}
+
+test("truck first: 5x5 sheets on the truck are cut before a 4x8 is bought", () => {
+  for (const mode of ["by-sheet", "by-rip-width", "crosscut-first"] as const) {
+    const { job, settings } = jobWith(
+      [part({ label: "shelf", widthIn: 11.25, lengthIn: 35.5, qty: 4, grain: "dont-care" })],
+      { mode, stock: sheetRack({ fiveFive: 2 }) },
+    );
+    const out = sequenceSheets(job, settings);
+    assert.equal(out.ok, true, mode);
+    // Before this rule the plan was one 4x8 to buy, with both 5x5 left on the truck.
+    assert.equal(out.buy.length, 0, mode);
+    assert.ok(out.sheets.every((s) => isSize(s, "fiveFive") && s.fromTruck === true), mode);
+  }
+});
+
+test("truck first: a sheet is bought once the truck is out", () => {
+  const { job, settings } = jobWith(
+    [part({ label: "cab side", widthIn: 24.75, lengthIn: 81.5, qty: 4 })],
+    { mode: "by-sheet", stock: sheetRack({ fourEight: 1 }) },
+  );
+  const out = sequenceSheets(job, settings);
+  assert.equal(out.ok, true);
+  assert.equal(out.sheets.length, 4, "one side per 4x8");
+  assert.equal(out.sheets.filter((s) => s.fromTruck === true).length, 1);
+  assert.equal(out.sheets.filter((s) => s.fromTruck === false).length, 3);
+  assert.deepEqual(out.buy, [
+    { widthTicks: ticksFromInches(48), lengthTicks: ticksFromInches(96), qty: 3 },
+  ]);
+});
+
+test("truck first: a truck sheet is skipped for a part it cannot take", () => {
+  const { job, settings } = jobWith(
+    [part({ label: "tall side", widthIn: 23.25, lengthIn: 81.5 })],
+    { mode: "by-sheet", stock: sheetRack({ fiveFive: 3 }) },
+  );
+  const out = sequenceSheets(job, settings);
+  assert.equal(out.ok, true);
+  assert.equal(out.sheets.length, 1);
+  assert.ok(isSize(out.sheets[0]!, "fourEight"));
+  assert.equal(out.sheets[0]!.fromTruck, false);
+  assert.equal(out.buy.length, 1);
+});
+
+test("truck first: grain still decides where a part may go", () => {
+  // Grain locked with the sheet: 81 1/2" must run the 96" way, so a 5x5 cannot take it
+  // even though three are on the truck and a "don't care" part of the same size would not fit either.
+  const { job, settings } = jobWith(
+    [
+      part({ label: "side", widthIn: 23.25, lengthIn: 81.5, grain: "with-sheet" }),
+      part({ label: "shelf", widthIn: 11.25, lengthIn: 35.5, qty: 2, grain: "with-sheet" }),
+    ],
+    { mode: "by-rip-width", stock: sheetRack({ fiveFive: 1 }) },
+  );
+  const out = sequenceSheets(job, settings);
+  assert.equal(out.ok, true);
+  const side = out.sheets.find((s) => s.strips.some((st) => st.cuts.some((c) => c.label === "side")));
+  assert.ok(side && isSize(side, "fourEight"));
+});
+
+test("truck first: vault leftovers still go before truck sheets", () => {
+  const off: Offcut = {
+    id: "off-s",
+    type: "sheet",
+    materialName: "3/4 birch ply",
+    widthTicks: ticksFromInches(24),
+    lengthTicks: ticksFromInches(48),
+    sourceJobId: "job",
+    sourceJobName: "Job",
+    date: 1,
+    keep: true,
+    note: "",
+  };
+  const { job, settings } = jobWith([part({ label: "panel", widthIn: 20, lengthIn: 30 })], {
+    selectedOffcutIds: ["off-s"],
+    stock: sheetRack({ fourEight: 2 }),
+  });
+  const out = sequenceSheets(job, settings, { vault: [off] });
+  assert.equal(out.sheets.length, 1);
+  assert.equal(out.sheets[0]!.source, "offcut");
+  assert.equal(out.sheets[0]!.fromTruck, undefined, "a leftover is neither truck nor buy");
+});
+
+test("nothing on the truck: every factory sheet is one to buy", () => {
+  const { job, settings } = jobWith(
+    [part({ label: "cab side", widthIn: 24.75, lengthIn: 81.5, qty: 3 })],
+    { mode: "by-sheet" },
+  );
+  const out = sequenceSheets(job, settings);
+  assert.ok(out.sheets.length > 0);
+  assert.ok(out.sheets.every((s) => s.fromTruck === false && isSize(s, "fourEight")));
+  assert.equal(out.buy.reduce((n, b) => n + b.qty, 0), out.sheets.length);
+});
