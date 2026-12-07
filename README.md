@@ -39,6 +39,8 @@ GitHub Pages serves the `docs/` folder on `main`.
 - `src/lib/optimize/`: the Sticks and Sheets cut planners and their tests
 - `src/lib/run/`: the cabinet run and filler math, its tests, and the working run's saved state
 - `src/pages/`: the Sticks, Sheets, Run and Jobs screens
+- `src/components/paste-box.tsx`: the Paste box on Sticks and Sheets, with "From a photo" and
+  the review step. `src/lib/cutboss/paste-parts.ts` reads the lines
 - `src/components/`: everything the screens are built from. `calc-keypad.tsx` is the calculator
 - `src/lib/route.ts`: the six screens and their addresses (`#/`, `#/sticks`, `#/sheets`,
   `#/run`, `#/jobs`, `#/settings`)
@@ -119,6 +121,32 @@ The code is `truckFree`, `pickTruckLength` and `preferTruck` in `src/lib/optimiz
 `pickStock` and `preferTruck` in `src/lib/optimize/sheets.ts`, and `src/lib/cutboss/truck.ts`
 for the labels.
 
+### From a photo
+
+The app does not read photos itself. "From a photo", next to "Paste list" on Sticks and Sheets,
+hands the user a prompt to give to their own AI app (ChatGPT, Gemini, Copilot, Claude or
+another) along with a photo of their list. The AI types the list out in the form the Paste box
+reads, and the user pastes the answer back (2026-12-07).
+
+- **The app still sends nothing anywhere.** The photo goes to whichever AI app the user chose.
+  There is no server, key or cost on our side. That one step needs a signal.
+- **The prompt** is in `src/lib/cutboss/photo-prompt.ts`, one for Sticks and one for Sheets. It
+  asks for one part per line, sizes copied as written with their unit mark, and a `?` on any
+  line where the AI is not sure of a number. Its example lines are read by the real paste reader
+  in `photo-prompt.test.ts`, so the prompt and the reader cannot drift apart unnoticed.
+- **Every paste is reviewed before it is added**, typed ones too. Each line is shown as the app
+  understood it. A line marked `?` is left unticked until the user ticks it. A line the app
+  could not read is shown in red with the reason and left out. Any line can be fixed in place
+  with the pencil. Nothing reaches the cut list until "Add".
+- **The reader ignores what an AI wraps around its answer:** an opening sentence, code-block
+  marks, bullets, list numbers, bold marks (`unwrapPastedLine` in `paste-parts.ts`).
+- **Counts written other ways are read:** `(2) 81 1/2 leg`, `2 pcs 81 1/2 leg`, and
+  `2 legs @ 6'-9 1/2"`. That last one used to come in, without warning, as a single 2" part.
+- A line with no number in it (a heading, a room name on its own) is skipped.
+
+Not checked yet: the prompt has been tested against the reader, not against a real AI app with
+a real photo. See "Still to do".
+
 Worth checking on a real job:
 
 - **Truck first can cost an extra stick.** With two 8-footers on the truck it uses them, even
@@ -166,6 +194,8 @@ filler width, for example).
 - Connect a checkout to the unlock. Until then the "$19.99 lifetime" button unlocks with no
   charge.
 - Check the cabinet run and filler tool against a real install.
+- Try "From a photo" on a real handwritten list and a real printout, in two or three AI apps.
+  If an app answers in a form the review step flags, adjust the prompt in `photo-prompt.ts`.
 - Photograph real boards for the keys (drop-in replacement, see The keypad).
 
 ---
