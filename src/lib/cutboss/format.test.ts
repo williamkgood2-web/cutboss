@@ -6,6 +6,7 @@ import {
   formatSheetStockLabel,
   formatShortDate,
   formatStickStockLabel,
+  exactPrecision,
   formatTicks,
   formatTicksCompact,
 } from "./format.ts";
@@ -201,4 +202,17 @@ test("−42.75 mm screenshot: IN/FT-IN are −1¹¹⁄₁₆\" not −0'-…", (
   assert.equal(formatConv(inches, "ft-in-frac", 16), "−1¹¹⁄₁₆\"");
   assert.equal(formatConv(inches, "ft-in-frac", 16).includes("0'"), false);
   assert.equal(formatConv(8.375, "ft-in-frac", 16), "0'-8⅜");
+});
+
+test("a stored length never prints rounded: finer fraction when needed", () => {
+  const opts = { precision: 16 as const, unit: "in-frac" as const };
+  // 81 13/32" is 5210 ticks (64ths)
+  assert.equal(formatTicks(5210, opts), '81¹³⁄₃₂"');
+  // lands on a sixteenth: unchanged
+  assert.equal(formatTicks(5216, opts), '81½"');
+  // an odd 64th still prints exactly
+  assert.equal(formatTicks(3, opts), '³⁄₆₄"');
+  assert.equal(exactPrecision(5210, 16), 32);
+  assert.equal(exactPrecision(5216, 4), 4);
+  assert.equal(exactPrecision(5210, 32), 32);
 });

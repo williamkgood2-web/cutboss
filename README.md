@@ -1,7 +1,9 @@
 # OneSixteenth
 
-Shop math calculator: feet-inches, fractions, and tape. Runs in the browser, works offline,
-and keeps everything on the device. No account, no server.
+Shop math for trim and cabinet work: a feet-inch-fraction calculator with a tape, and cut
+lists that plan your cuts (Sticks for lineal stock, Sheets for sheet goods) with a vault for
+leftovers. Runs in the browser, works offline, and keeps everything on the device. No account,
+no server.
 
 This branch (`rebuild`) is the app rebuilt from real source. The live site still comes from
 `docs/` on `main` until this branch is ready to replace it.
@@ -13,15 +15,19 @@ Needs Node.js 22 or newer.
 ```
 npm install
 npm run dev        # work on it, with live reload
-npm test           # calculator math tests
+npm test           # calculator, cut list and optimizer tests
 npm run build      # writes the finished site to dist/
 npm run preview    # open the built site locally
 ```
 
 ## What's where
 
-- `src/lib/cutboss/`: the calculator math, formatting, saved settings, and their tests
-- `src/components/`: the screens. `calc-keypad.tsx` is the calculator
+- `src/lib/cutboss/`: the calculator math, formatting, jobs, saved data, and their tests
+- `src/lib/optimize/`: the Sticks and Sheets cut planners and their tests
+- `src/pages/`: the Sticks, Sheets and Jobs screens
+- `src/components/`: everything the screens are built from. `calc-keypad.tsx` is the calculator
+- `src/lib/route.ts`: the five screens and their addresses (`#/`, `#/sticks`, `#/sheets`,
+  `#/jobs`, `#/settings`)
 - `src/lib/wood.ts` and the "Hardwood keys" section of `src/styles.css`: the keypad look
 - `src/assets/wood/`: the four wood boards the keys are cut from (1440 x 2752)
 - `design/wood/`: full-size masters of the boards (2160 x 4128)
@@ -129,9 +135,44 @@ To publish a change: commit and push to `main` — GitHub Pages redeploys `docs/
 
 ---
 
+## The cut list (back in, 2026-12-06)
+
+Sticks, Sheets, the offcut vault and Jobs come from the 2026-09-14 source (see the
+`source-recovery` branch), moved onto plain code: no sign-in, database, server or router
+library. The planners give the same plans as the September code at default settings; that was
+checked by running one job through both.
+
+What changed on the way in:
+
+- **Lengths are stored in 64ths** (`TICKS_PER_INCH` in `src/lib/cutboss/units.ts`), so a 32nd,
+  and half of one, is exact. They were sixteenths. Data and backups saved before store
+  version 7 are multiplied by 4 on the way in (`scaleLegacyTicks` in `migrate.ts`).
+- **A stored length never prints rounded.** A 13/32 part shows as 13/32 even with Settings on
+  1/16 (`exactPrecision` in `format.ts`).
+- **The Sheets planner no longer rounds a part coarser than 1/32.** It used to tidy sizes onto
+  the Precision setting, which could move a part by 1/8 or 1/4.
+- **32nds are typed with the "/" key**, the Construction Master way: 5, IN, 13, /, 32.
+- **"→ LIST" is back on the calculator.** It sends the length on screen to the active job. It
+  refuses an area, a volume or a plain number.
+- **The unlock offer opens where you are standing**, as a sheet over Sticks, Sheets or Jobs,
+  with "Not now" to go back to the cut list untouched. It used to send you to another page.
+- **Saved data has its own key** (`onesixteenth` in localStorage). The old calculator-only app
+  on the same site uses `cutboss`; this app reads that once to carry settings, memory and tape
+  over, and never writes to it, so the two cannot damage each other's data.
+
+Not connected yet:
+
+- **Payment.** The "$19.99 lifetime" button sets the unlock on the device and charges
+  nothing. A checkout has to be connected before this is sold.
+
+Worth checking on a real job:
+
+- **Sticks does not use what is on the truck first.** Stock counts only shorten the buy list.
+  With two 16-footers on the truck, "By room" still planned four new sticks. That is how the
+  September code behaved too.
+
 ## Still to do (rebuild branch)
 
-- 32nds: the math already keeps 64ths and Settings offers 1/32 precision, but the fraction
-  keys stop at sixteenths. A 32nd can only be typed with the "/" key today.
-- Bring back the cut list (Sticks and Sheets). Its source is on the `source-recovery` branch.
+- Cabinet run and filler tool.
+- Connect a checkout to the unlock.
 - Switch the live site over to this build.

@@ -214,7 +214,7 @@ export function parseLengthToTicks(
 }
 
 /** Whole inches plus a reduced fraction, e.g. 47-3/8". */
-export function formatInchesFrac(inches: number, precision = TICKS_PER_INCH): string {
+export function formatInchesFrac(inches: number, precision = 16): string {
   const negative = inches < 0;
   const ticks = Math.round(Math.abs(inches) * precision);
   let whole = Math.floor(ticks / precision);

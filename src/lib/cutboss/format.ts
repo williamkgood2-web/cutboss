@@ -1,5 +1,5 @@
 import type { Precision, UnitDisplay } from "./types.ts";
-import { inchesFromTicks } from "./units.ts";
+import { inchesFromTicks, TICKS_PER_INCH } from "./units.ts";
 import { formatInchesFrac } from "./parse-length.ts";
 
 /** Internal snap so lengths do not accumulate error. 1/64". */
@@ -241,11 +241,25 @@ export function fractionLabel(inches: number, precision: Precision): string {
   return formatFtInFrac(inches, precision);
 }
 
+/**
+ * A stored length never prints rounded. When it does not land on the chosen fraction
+ * (a 13/32 part with Settings on 1/16), it prints at the finer fraction it needs.
+ */
+export function exactPrecision(ticks: number, precision: Precision): Precision {
+  for (const p of [precision, 32, 64]) {
+    if (p >= precision && Number.isInteger((ticks * p) / TICKS_PER_INCH)) return p as Precision;
+  }
+  return 64 as Precision;
+}
+
 export function formatTicks(
   ticks: number,
   opts: { precision: Precision; unit: UnitDisplay },
 ): string {
-  return formatLength(inchesFromTicks(ticks), opts);
+  return formatLength(inchesFromTicks(ticks), {
+    ...opts,
+    precision: exactPrecision(ticks, opts.precision),
+  });
 }
 
 /** Kerf, trim, leftover thresholds — drop the 0' on sub-foot sizes in FT-IN. */
@@ -254,7 +268,7 @@ export function formatTicksCompact(
   opts: { precision: Precision; unit: UnitDisplay },
 ): string {
   if (opts.unit === "ft-in-frac") {
-    return fractionLabel(inchesFromTicks(ticks), opts.precision);
+    return fractionLabel(inchesFromTicks(ticks), exactPrecision(ticks, opts.precision));
   }
   return formatTicks(ticks, opts);
 }
@@ -299,7 +313,7 @@ export function formatSheetStockLabel(widthTicks: number, lengthTicks: number): 
 
 /** Shop inches without the inch mark, e.g. 24-3/4. Packer tags keep this. */
 export function formatShopFrac(ticks: number, precision: Precision = 16): string {
-  return formatInchesFrac(inchesFromTicks(ticks), precision).replace(/"$/, "");
+  return formatInchesFrac(inchesFromTicks(ticks), exactPrecision(ticks, precision)).replace(/"$/, "");
 }
 
 /** Truck chips: 48×96. */

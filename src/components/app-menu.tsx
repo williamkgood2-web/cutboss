@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from "react";
 import { createPortal } from "react-dom";
-import { Calculator, Menu, Settings2, X } from "lucide-react";
+import { Calculator, FolderOpen, Menu, Ruler, Settings2, Square, X } from "lucide-react";
 import { SettingsPanel } from "@/components/settings-panel";
 import { Button } from "@/components/ui/button";
 import { HREF } from "@/lib/route";
@@ -8,12 +8,15 @@ import { cn } from "@/lib/utils";
 
 const NAV = [
   { href: HREF.calc, label: "Calc", icon: Calculator },
+  { href: HREF.sticks, label: "Sticks", icon: Ruler },
+  { href: HREF.sheets, label: "Sheets", icon: Square },
+  { href: HREF.jobs, label: "Jobs", icon: FolderOpen },
   { href: HREF.settings, label: "Settings", icon: Settings2 },
 ] as const;
 
 /**
  * Menu button in the bottom bar, with a drawer that opens upward:
- * links to both screens plus quick settings. Escape or a tap outside closes it.
+ * links to every screen plus quick settings. Escape or a tap outside closes it.
  */
 export function AppMenu() {
   const [open, setOpen] = useState(false);
@@ -82,7 +85,7 @@ export function AppMenu() {
                 <div className="mb-2 flex items-center justify-between gap-2">
                   <div className="min-w-0 px-1">
                     <p className="font-display text-lg font-semibold tracking-wide text-fg">OneSixteenth</p>
-                    <p className="text-sm text-muted">Shop math. Fractions.</p>
+                    <p className="text-sm text-muted">Shop math. Cut lists.</p>
                   </div>
                   <Button type="button" variant="ghost" className="min-h-11 shrink-0 px-3" onClick={close}>
                     Close

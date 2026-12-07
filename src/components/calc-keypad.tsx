@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
+import { CalcSend } from "@/components/calc-send";
 import { CalcTape } from "@/components/calc-tape";
 import { DisplayModeBar } from "@/components/display-mode-bar";
 import { FracGlyph } from "@/components/frac-glyph";
@@ -14,6 +16,7 @@ import {
   primaryDisplay,
   reduceCalc,
   resultDimOf,
+  shownInches,
   type CalcKey,
   type CalcState,
 } from "@/lib/cutboss/calc-engine";
@@ -53,7 +56,7 @@ type Wood = "ebony" | "purpleheart" | "cherry" | "maple";
 type KeyDef = {
   label: string;
   aria?: string;
-  key: CalcKey | "tape";
+  key: CalcKey | "tape" | "list";
   wood: Wood;
   size?: "keypad" | "keypadSm";
   span?: 2;
@@ -74,6 +77,7 @@ export function CalcKeypad({
     initialCalcState({ conv: settingsToConv(unit) }),
   );
   const [tapeOpen, setTapeOpen] = useState(false);
+  const [listOpen, setListOpen] = useState(false);
   const hydratedRef = useRef(false);
   const rootRef = useRef<HTMLDivElement>(null);
 
@@ -152,6 +156,9 @@ export function CalcKeypad({
 
   const imperialKeys = unit === "in-frac" || unit === "ft-in-frac";
 
+  // What "→ LIST" sends: the entry in progress, or the result on screen.
+  const sendInches = shownInches(engine, unit);
+
   // Imperial units show the fraction block and FT / IN, so the key layout changes with them.
   useWoodBoard(rootRef, [imperialKeys]);
 
@@ -169,8 +176,10 @@ export function CalcKeypad({
   ];
 
   const actionKeys: KeyDef[] = [
-    { label: "BACK", key: { t: "back" }, wood: "purpleheart", size: "keypadSm", span: 2 },
-    { label: "CLR", key: { t: "clr" }, wood: "maple", size: "keypadSm", span: 2 },
+    { label: "BACK", key: { t: "back" }, wood: "purpleheart", size: "keypadSm" },
+    { label: "CLR", key: { t: "clr" }, wood: "maple", size: "keypadSm" },
+    // Sends the length on screen to the active job's cut list.
+    { label: "→ LIST", aria: "Send to cut list", key: "list", wood: "cherry", size: "keypadSm", span: 2 },
   ];
 
   const mainKeys: KeyDef[] = [
@@ -202,6 +211,17 @@ export function CalcKeypad({
     if (def.key === "tape") {
       hapticLight();
       setTapeOpen(true);
+      return;
+    }
+    if (def.key === "list") {
+      hapticLight();
+      // Only a length can go on a cut list: not an area, a volume or a plain number.
+      const lengthShown = hasEntry(engine) || resultDimOf(engine) === 1;
+      if (!lengthShown || Math.abs(sendInches) < 1 / 256) {
+        toast(lengthShown ? "Enter a length first." : "That result is not a length.");
+        return;
+      }
+      setListOpen(true);
       return;
     }
     press(def.key);
@@ -312,6 +332,13 @@ export function CalcKeypad({
             press({ t: "recall", inches: value, dim });
             setTapeOpen(false);
           }}
+        />
+        <CalcSend
+          open={listOpen}
+          inches={sendInches}
+          precision={precision}
+          conv={engine.conv}
+          onClose={() => setListOpen(false)}
         />
       </div>
     </div>

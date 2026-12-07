@@ -17,7 +17,7 @@
       // Apply the saved theme before first paint.
       (function () {
         try {
-          var r = localStorage.getItem("cutboss");
+          var r = localStorage.getItem("onesixteenth") || localStorage.getItem("cutboss");
           var t = r && JSON.parse(r);
           var theme = t && t.state && t.state.settings && t.state.settings.theme;
           if (theme === "light") document.documentElement.classList.remove("dark");

@@ -2,11 +2,18 @@ import { useRef } from "react";
 import { toast } from "sonner";
 import { ChipGroup } from "@/components/chip-group";
 import { DisplayModeBar } from "@/components/display-mode-bar";
+import { UnlockPanel } from "@/components/unlock-panel";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { backupFilename, parseBackup, serializeBackup } from "@/lib/cutboss/backup";
 import { useCutBoss } from "@/lib/cutboss/store";
-import type { Precision, ThemeMode } from "@/lib/cutboss/types";
+import type {
+  Precision,
+  SheetsSequence,
+  SticksSequence,
+  ThemeMode,
+} from "@/lib/cutboss/types";
+import { ticksFromInches } from "@/lib/cutboss/units";
 
 /** Settings. `compact` is the short version shown inside the menu drawer. */
 export function SettingsPanel({ compact = false }: { compact?: boolean } = {}) {
@@ -19,6 +26,8 @@ export function SettingsPanel({ compact = false }: { compact?: boolean } = {}) {
     const s = useCutBoss.getState();
     const json = serializeBackup({
       settings: s.settings,
+      jobs: s.jobs,
+      activeJobId: s.activeJobId,
       calcMemoryIn: s.calcMemoryIn,
       calcTape: s.calcTape,
     });
@@ -42,9 +51,11 @@ export function SettingsPanel({ compact = false }: { compact?: boolean } = {}) {
         toast(out.error);
         return;
       }
-      if (!window.confirm("Replace settings and calc memory on this device with this backup?")) return;
+      if (!window.confirm("Replace jobs and settings on this device with this backup?")) return;
       importSlice({
         settings: out.slice.settings,
+        jobs: out.slice.jobs,
+        activeJobId: out.slice.activeJobId,
         calcMemoryIn: out.slice.calcMemoryIn,
         calcTape: out.slice.calcTape as never,
       });
@@ -113,9 +124,71 @@ export function SettingsPanel({ compact = false }: { compact?: boolean } = {}) {
         <>
           <Separator />
 
+          <div>
+            <h2 className="text-lg font-semibold">Cut lists</h2>
+            <p className="mt-1 text-sm text-muted">How Sticks and Sheets plan cuts and what they keep.</p>
+          </div>
+
+          <ChipGroup<number>
+            label="Keep stick leftover ≥"
+            value={settings.leftoverKeepStickTicks}
+            onChange={(leftoverKeepStickTicks) => patch({ leftoverKeepStickTicks })}
+            columns={4}
+            options={[
+              { value: ticksFromInches(12), label: '12"' },
+              { value: ticksFromInches(16), label: '16"' },
+              { value: ticksFromInches(24), label: "2'" },
+              { value: ticksFromInches(36), label: "3'" },
+            ]}
+          />
+
+          <ChipGroup<number>
+            label="Keep sheet leftover if both sides ≥"
+            value={settings.leftoverKeepSheetTicks}
+            onChange={(leftoverKeepSheetTicks) => patch({ leftoverKeepSheetTicks })}
+            columns={4}
+            options={[
+              { value: ticksFromInches(4), label: '4"' },
+              { value: ticksFromInches(6), label: '6"' },
+              { value: ticksFromInches(8), label: '8"' },
+              { value: ticksFromInches(12), label: '12"' },
+            ]}
+          />
+
+          <ChipGroup<SticksSequence>
+            label="Sticks sequence"
+            value={settings.sticksSequence}
+            onChange={(sticksSequence) => patch({ sticksSequence })}
+            options={[
+              { value: "by-room", label: "By room" },
+              { value: "min-stock", label: "Min stock" },
+              { value: "min-handling", label: "Min handling" },
+            ]}
+          />
+
+          <ChipGroup<SheetsSequence>
+            label="Sheets sequence"
+            value={settings.sheetsSequence}
+            onChange={(sheetsSequence) => patch({ sheetsSequence })}
+            columns={3}
+            options={[
+              { value: "by-rip-width", label: "Rip then crosscut" },
+              { value: "crosscut-first", label: "Crosscut first" },
+              { value: "by-sheet", label: "By sheet" },
+            ]}
+          />
+          <p className="-mt-2 text-sm text-muted">
+            Default is rip-then-crosscut (panel-saw style). Use Crosscut first when alone on a
+            contractor table saw with a large 4×8 and weak/no outfeed — blank the sheet, then rip.
+          </p>
+
+          <Separator />
+
           <div className="flex flex-col gap-2">
             <h2 className="text-lg font-semibold">Backup</h2>
-            <p className="text-sm text-muted">One JSON file. Settings + calc memory. Stays on this device.</p>
+            <p className="text-sm text-muted">
+              One JSON file with your jobs, settings and calc memory. Stays on this device.
+            </p>
             <div className="grid grid-cols-2 gap-2">
               <Button type="button" variant="secondary" onClick={exportBackup}>
                 Export
@@ -135,6 +208,10 @@ export function SettingsPanel({ compact = false }: { compact?: boolean } = {}) {
               }}
             />
           </div>
+
+          <Separator />
+
+          <UnlockPanel />
         </>
       )}
     </section>
