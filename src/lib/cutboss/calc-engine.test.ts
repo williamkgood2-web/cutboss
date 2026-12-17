@@ -761,3 +761,67 @@ test("old tape lines without a dimension still read correctly", () => {
   assert.equal(resultDimOf({}), 1);
   assert.equal(resultDimOf({ resultDim: 2, resultUnitless: false }), 2);
 });
+
+/* ---------- IN tab: the readout while a length is being typed ---------- */
+
+/** The readout after each key, on the given unit tab. */
+function readouts(tokens: string, unit: "in-frac" | "ft-in-frac" = "in-frac"): string[] {
+  const keys = tokens.trim().split(/\s+/);
+  return keys.map((_, i) => {
+    const s = runTokens(keys.slice(0, i + 1).join(" "), undefined, 16, unit);
+    return primaryDisplay(s, 16, unit, unit);
+  });
+}
+
+test("IN tab: 3 FT 3 IN 3 / 1 6 reads as typed, and never counts the half-typed fraction as inches", () => {
+  // It used to read 3", 36", 39", 39", 42", 39", 42", 39-3/16".
+  assert.deepEqual(readouts("3 FT 3 IN 3 / 1 6"), [
+    '3"',
+    '36"',
+    '36" 3',
+    '39"',
+    '39" 3',
+    '39" 3/',
+    '39" 3/1',
+    '39" 3/16',
+  ]);
+  const done = runTokens("3 FT 3 IN 3 / 1 6 =");
+  assert.equal(done.resultIn, 39 + 3 / 16);
+  assert.equal(primaryDisplay(done, 16, "in-frac", "in-frac"), '39³⁄₁₆"');
+});
+
+test("IN tab: the readout never shows a length that was not typed", () => {
+  // Every step is the committed inches, alone or followed by exactly what is being typed.
+  for (const shown of readouts("5 IN 1 3 / 3 2")) {
+    assert.match(shown, /^5"( 1| 13| 13\/| 13\/3| 13\/32)?$/, shown);
+  }
+  // A fraction with nothing before it.
+  assert.deepEqual(readouts("3 / 1 6"), ['3"', "3/", "3/1", "3/16"]);
+  assert.equal(runTokens("3 / 1 6 =").resultIn, 3 / 16);
+});
+
+test("IN tab: a fraction typed after an operator reads as typed too", () => {
+  assert.deepEqual(readouts("5 IN + 3 / 1 6").slice(-3), ['5" + 3/', '5" + 3/1', '5" + 3/16']);
+  assert.equal(runTokens("5 IN + 3 / 1 6 =").resultIn, 5 + 3 / 16);
+});
+
+test("IN tab: the answers are unchanged, and the fraction keys still read as one length", () => {
+  assert.equal(liveInches(runTokens("3 FT 3 IN 3 / 1 6")), 39 + 3 / 16);
+  assert.equal(liveInches(runTokens("3 FT 3")), 39, "bare digits after FT are still inches when used");
+  assert.deepEqual(readouts("3 FT 3 IN 3/16").slice(-1), ['39³⁄₁₆"']);
+  assert.deepEqual(readouts("3 FT 6 3/16").slice(-1), ['42³⁄₁₆"'], "a whole number joined to a fraction key");
+  assert.deepEqual(readouts("7 5").slice(-1), ['75"'], "the first bare digits are inches");
+});
+
+test("FT-IN tab: the readout while typing is unchanged", () => {
+  assert.deepEqual(readouts("3 FT 3 IN 3 / 1 6", "ft-in-frac"), [
+    "3",
+    "3'-0",
+    "3' 3",
+    "3'-3",
+    "3'-3 3",
+    "3'-3 3/",
+    "3'-3 3/1",
+    "3'-3 3/16",
+  ]);
+});

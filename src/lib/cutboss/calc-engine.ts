@@ -356,11 +356,41 @@ function formatOperand(
   if (displayUnit === "ft-in-frac") {
     return formatFtInOperand(s, precision);
   }
+  if (displayUnit === "in-frac" && usesImperialKeys(inputUnit)) {
+    return formatInOperand(s, precision);
+  }
   if (isFracMode(displayUnit)) {
     return formatConv(liveInches(s, inputUnit), displayUnit, precision);
   }
   if (hasEntry(s) && s.chunks.length === 0) return entryText(s);
   return formatConv(liveInches(s, inputUnit), displayUnit, precision);
+}
+
+/**
+ * IN building: what is committed shows as inches, and what is still being
+ * typed shows as typed, the same way the FT-IN readout works.
+ *
+ * It used to show the running total, which counted a half-typed fraction as
+ * whole inches: 3 FT 3 IN 3 / 1 6 read 39", 42", 39", 42", then 39-3/16".
+ * The digits after a committed part may turn out to be inches (IN) or the top
+ * of a fraction (/), so they are not added until the key that settles it.
+ */
+function formatInOperand(s: CalcState, precision: Precision): string {
+  const typing =
+    s.slashNumer !== null
+      ? `${s.slashNumer}/${s.pending}`
+      : s.pending;
+  // A whole number joined to a fraction key is held as a decimal ("6.6875"): never paint that raw.
+  const mixed = s.slashNumer === null && s.pending.includes(".");
+  if (s.chunks.length === 0) {
+    // The first bare digits are inches on this tab; a fraction in progress stays as typed.
+    if (s.slashNumer !== null) return typing;
+    return formatConv(pendingToInches(s, "in-frac"), "in-frac", precision);
+  }
+  if (typing === "" || mixed) {
+    return formatConv(committedIn(s) + (mixed ? (pendingScalar(s) ?? 0) : 0), "in-frac", precision);
+  }
+  return `${formatConv(committedIn(s), "in-frac", precision)} ${typing}`;
 }
 
 /** FT-IN building: length only after FT/IN (or a committed fraction). Hanging digits stay raw.
